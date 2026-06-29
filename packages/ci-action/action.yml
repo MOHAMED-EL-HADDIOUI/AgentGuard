@@ -1,0 +1,31 @@
+name: AgentGuard
+description: Scan a repository for AI-agent environment hygiene issues.
+inputs:
+  working-directory:
+    description: Directory to scan.
+    required: false
+    default: "."
+  mode:
+    description: Use "warning" to report only or "blocking" to fail on matching issues.
+    required: false
+    default: "warning"
+  fail-on:
+    description: Minimum severity that fails the action when mode is blocking.
+    required: false
+    default: "critical"
+  api-url:
+    description: Optional AgentGuard API URL for scan upload.
+    required: false
+  api-key:
+    description: Optional AgentGuard API key for scan upload.
+    required: false
+  comment-pr:
+    description: Create or update an AgentGuard pull request comment.
+    required: false
+    default: "false"
+  github-token:
+    description: GitHub token used when comment-pr is true.
+    required: false
+runs:
+  using: node20
+  main: dist/index.js

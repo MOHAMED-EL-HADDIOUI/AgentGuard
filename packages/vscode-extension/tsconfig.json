@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "declaration": false,
+    "declarationMap": false,
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "outDir": "dist",
+    "rootDir": "../..",
+    "types": ["node", "vscode"],
+    "verbatimModuleSyntax": false
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,9 @@
+agentguard_scan:
+  image: node:24
+  stage: test
+  before_script:
+    - corepack enable
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm --filter @agentguard/cli dev -- scan --ci --fail-on high
+  allow_failure: false

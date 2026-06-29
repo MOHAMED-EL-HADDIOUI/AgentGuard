@@ -1,0 +1,7 @@
+{
+  "name": "@agentguard/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AgentGuard desktop shell placeholder for the Tauri stretch phase."
+}

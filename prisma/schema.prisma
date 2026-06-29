@@ -1,0 +1,191 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Plan {
+  free
+  pro
+  team
+  enterprise
+}
+
+enum OrgRole {
+  admin
+  member
+  viewer
+}
+
+enum RepoProvider {
+  github
+  gitlab
+  manual
+}
+
+enum ScanSource {
+  cli
+  ci
+  daemon
+  ide
+}
+
+enum IssueSeverity {
+  info
+  low
+  medium
+  high
+  critical
+}
+
+enum IssueStatus {
+  open
+  fixed
+  ignored
+}
+
+enum FixMethod {
+  auto
+  manual
+}
+
+enum NotificationChannel {
+  slack
+  discord
+  email
+}
+
+model User {
+  id        String      @id @default(cuid())
+  email     String      @unique
+  name      String?
+  createdAt DateTime    @default(now()) @map("created_at")
+  orgs      OrgMember[]
+
+  @@map("users")
+}
+
+model Org {
+  id               String                @id @default(cuid())
+  name             String
+  plan             Plan                  @default(free)
+  stripeCustomerId String?               @map("stripe_customer_id")
+  createdAt        DateTime              @default(now()) @map("created_at")
+  members          OrgMember[]
+  repos            Repo[]
+  apiKeys          ApiKey[]
+  notifications    NotificationSetting[]
+  auditLog         AuditLog[]
+
+  @@map("orgs")
+}
+
+model OrgMember {
+  orgId  String  @map("org_id")
+  userId String  @map("user_id")
+  role   OrgRole @default(member)
+  org    Org     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, userId])
+  @@map("org_members")
+}
+
+model Repo {
+  id         String       @id @default(cuid())
+  orgId      String       @map("org_id")
+  name       String
+  provider   RepoProvider @default(manual)
+  remoteUrl  String?      @map("remote_url")
+  lastScanAt DateTime?    @map("last_scan_at")
+  org        Org          @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  scans      Scan[]
+
+  @@unique([orgId, name])
+  @@map("repos")
+}
+
+model Scan {
+  id          String     @id @default(cuid())
+  repoId      String     @map("repo_id")
+  triggeredBy String?    @map("triggered_by")
+  source      ScanSource @default(cli)
+  startedAt   DateTime   @map("started_at")
+  finishedAt  DateTime   @map("finished_at")
+  healthScore Int        @map("health_score")
+  repo        Repo       @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  issues      Issue[]
+
+  @@index([repoId, startedAt])
+  @@map("scans")
+}
+
+model Issue {
+  id           String        @id @default(cuid())
+  scanId       String        @map("scan_id")
+  detectorCode String        @map("detector_code")
+  code         String
+  severity     IssueSeverity
+  filePath     String?       @map("file_path")
+  message      String
+  status       IssueStatus   @default(open)
+  scan         Scan          @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  fixes        FixApplied[]
+
+  @@index([scanId, status])
+  @@map("issues")
+}
+
+model FixApplied {
+  id        String    @id @default(cuid())
+  issueId   String    @map("issue_id")
+  appliedBy String?   @map("applied_by")
+  appliedAt DateTime  @default(now()) @map("applied_at")
+  method    FixMethod @default(manual)
+  issue     Issue     @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@map("fixes_applied")
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  orgId      String    @map("org_id")
+  name       String?
+  keyHash    String    @map("key_hash")
+  keyPreview String    @default("ag_...****") @map("key_preview")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  org        Org       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@unique([keyHash])
+  @@map("api_keys")
+}
+
+model NotificationSetting {
+  id        String              @id @default(cuid())
+  orgId     String              @map("org_id")
+  channel   NotificationChannel
+  target    String
+  events    String[]
+  org       Org                 @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, channel])
+  @@map("notification_settings")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  orgId     String   @map("org_id")
+  actor     String?
+  action    String
+  target    String?
+  createdAt DateTime @default(now()) @map("created_at")
+  org       Org      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@map("audit_log")
+}

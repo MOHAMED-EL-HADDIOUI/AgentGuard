@@ -1,0 +1,9 @@
+agentguard-build-brief.md
+pnpm-lock.yaml
+
+node_modules/
+dist/
+coverage/
+.next/
+out/
+apps/dashboard/next-env.d.ts

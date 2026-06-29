@@ -1,0 +1,32 @@
+{
+  "name": "@agentguard/cli",
+  "version": "0.0.0",
+  "private": false,
+  "type": "module",
+  "description": "AgentGuard command-line interface.",
+  "bin": {
+    "agentguard": "./dist/index.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --sourcemap --clean",
+    "dev": "tsx src/index.ts",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentguard/core": "workspace:*",
+    "commander": "^15.0.0"
+  }
+}

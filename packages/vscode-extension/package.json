@@ -1,0 +1,37 @@
+{
+  "name": "@agentguard/vscode-extension",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "AgentGuard VSCode-compatible extension.",
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished",
+    "onCommand:agentguard.scan",
+    "onCommand:agentguard.fix"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "agentguard.scan",
+        "title": "AgentGuard: Scan Workspace"
+      },
+      {
+        "command": "agentguard.fix",
+        "title": "AgentGuard: Apply Fixes"
+      }
+    ]
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "scripts": {
+    "build": "tsup src/extension.ts --format cjs --external vscode --sourcemap --clean",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentguard/core": "workspace:*"
+  }
+}

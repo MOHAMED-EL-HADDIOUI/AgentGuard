@@ -1,0 +1,28 @@
+{
+  "name": "@agentguard/ci-action",
+  "version": "0.0.0",
+  "private": false,
+  "type": "module",
+  "description": "AgentGuard GitHub Action entrypoint.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "action.yml"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --sourcemap --clean",
+    "lint": "eslint .",
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@agentguard/core": "workspace:*"
+  }
+}
