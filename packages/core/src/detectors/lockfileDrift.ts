@@ -123,7 +123,11 @@ async function dependencyDriftIssues(
   const lockfileText = await fs.readFile(lockfile.absolutePath, "utf8");
 
   return dependencies
-    .filter((dependency) => !lockfileText.includes(dependency))
+    .filter((dependency) => {
+      const escaped = dependency.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const depRegex = new RegExp(`\\b${escaped}\\b`);
+      return !depRegex.test(lockfileText);
+    })
     .slice(0, 10)
     .map((dependency) =>
       createIssue({

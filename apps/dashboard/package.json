@@ -8,11 +8,13 @@
     "build": "next build",
     "dev": "next dev",
     "lint": "eslint .",
+    "prisma:generate": "prisma generate --schema ../../prisma/schema.prisma",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@agentguard/core": "workspace:*",
+    "@prisma/client": "^5.22.0",
     "next": "^16.2.9",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
@@ -20,6 +22,7 @@
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.1",
     "postcss": "^8.5.16",
+    "prisma": "^5.22.0",
     "tailwindcss": "^4.3.1"
   }
 }

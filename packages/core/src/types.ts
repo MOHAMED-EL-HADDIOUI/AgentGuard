@@ -2,6 +2,23 @@ import type { Stats } from "node:fs";
 
 export type Severity = "info" | "low" | "medium" | "high" | "critical";
 
+export function severityRank(severity: Severity): number {
+  const ranks: Record<Severity, number> = {
+    info: 0,
+    low: 1,
+    medium: 2,
+    high: 3,
+    critical: 4
+  };
+
+  return ranks[severity] ?? ranks.critical;
+}
+
+export function hasBlockingIssue(result: ScanResult, failOn: Severity): boolean {
+  const minimum = severityRank(failOn);
+  return result.issues.some((issue) => severityRank(issue.severity) >= minimum);
+}
+
 export type DetectorCode =
   | "cloud-sync"
   | "wsl-boundary"
@@ -20,7 +37,10 @@ export type DetectorCode =
   | "antivirus"
   | "stale-build-cache"
   | "env-drift"
-  | "tooling-version";
+  | "tooling-version"
+  | "large-files"
+  | "gitignore"
+  | "detector-runtime-error";
 
 export interface ScanIssue {
   code: string;

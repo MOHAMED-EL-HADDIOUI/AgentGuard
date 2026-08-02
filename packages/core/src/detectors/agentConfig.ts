@@ -14,12 +14,30 @@ const JSON_CONFIG_FILES = [
   ".cursor/settings.json",
   ".windsurf/mcp.json"
 ];
+const MCP_CONFIG_PATHS = [
+  ".mcp.json",
+  "mcp.json",
+  ".cursor/mcp.json",
+  ".windsurf/mcp.json"
+];
+
+interface McpServerConfig {
+  command?: string;
+  args?: string[];
+  url?: string;
+  env?: Record<string, string>;
+}
+
+interface McpConfig {
+  servers?: Record<string, McpServerConfig>;
+  mcpServers?: Record<string, McpServerConfig>;
+}
 
 export const agentConfigDetector: Detector = {
   code: "agent-config",
   name: "AI-agent config sanity checker",
   description:
-    "Validates common AI-agent config files for syntax errors and broken local paths.",
+    "Validates common AI-agent config files for syntax errors, broken local paths, MCP configuration, and conflicting instructions.",
   async run(context) {
     const issues: ScanIssue[] = [];
     const presentRuleFiles = AGENT_RULE_FILES.map((name) =>
@@ -90,11 +108,89 @@ export const agentConfigDetector: Detector = {
           })
         );
       }
+
+      if (isMcpConfigPath(entry.relativePath)) {
+        issues.push(...validateMcpConfig(entry, parsed));
+      }
     }
 
     return issues;
   }
 };
+
+function isMcpConfigPath(relativePath: string): boolean {
+  return MCP_CONFIG_PATHS.includes(relativePath);
+}
+
+function validateMcpConfig(entry: FileEntry, parsed: unknown): ScanIssue[] {
+  const issues: ScanIssue[] = [];
+  const mcp = parsed as McpConfig;
+  const allServers = { ...mcp.servers, ...mcp.mcpServers };
+
+  if (!allServers || Object.keys(allServers).length === 0) {
+    return issues;
+  }
+
+  for (const [name, server] of Object.entries(allServers)) {
+    if (!server) continue;
+
+    if (server.command) {
+      const commandPath = server.command.split(/\s+/)[0] ?? server.command;
+
+      if (!commandPath.includes("/") && !commandPath.includes("\\")) {
+        issues.push(
+          createIssue({
+            code: "MCP_SERVER_COMMAND_NOT_FOUND",
+            detectorCode: "agent-config",
+            title: "MCP server command may not be on PATH",
+            message: `MCP server "${name}" uses a bare command "${commandPath}" that may not be resolvable in all agent environments.`,
+            severity: "low",
+            filePath: entry.relativePath,
+            recommendation:
+              "Use an absolute path or ensure the command is globally installed.",
+            metadata: { server: name, command: commandPath }
+          })
+        );
+      }
+    }
+
+    if (server.url) {
+      try {
+        const url = new URL(server.url);
+
+        if (url.protocol !== "http:" && url.protocol !== "https:") {
+          issues.push(
+            createIssue({
+              code: "MCP_SERVER_UNSUPPORTED_URL_PROTOCOL",
+              detectorCode: "agent-config",
+              title: "MCP server uses unsupported URL protocol",
+              message: `MCP server "${name}" uses "${url.protocol}" which may not be supported by agent tooling.`,
+              severity: "medium",
+              filePath: entry.relativePath,
+              recommendation: "Use http or https for remote MCP servers.",
+              metadata: { server: name, protocol: url.protocol }
+            })
+          );
+        }
+      } catch {
+        issues.push(
+          createIssue({
+            code: "MCP_SERVER_INVALID_URL",
+            detectorCode: "agent-config",
+            title: "MCP server URL is invalid",
+            message: `MCP server "${name}" has an unparseable URL.`,
+            severity: "medium",
+            filePath: entry.relativePath,
+            recommendation: "Fix the URL syntax for this MCP server.",
+            metadata: { server: name }
+          })
+        );
+      }
+    }
+  }
+
+  return issues;
+}
 
 async function brokenPathReferences(root: string, value: unknown): Promise<string[]> {
   const candidates = pathCandidates(value);

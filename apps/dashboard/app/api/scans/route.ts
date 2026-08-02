@@ -1,32 +1,41 @@
 import { NextResponse } from "next/server";
 
-import { authenticateRequest, isHttpResponse } from "../../../lib/http";
+import { logger } from "../../../lib/logger";
+import { authenticateRequest, isHttpResponse, requireAuth } from "../../../lib/http";
 import { createScan, type ScanUpload } from "../../../lib/store";
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const auth = await authenticateRequest(request);
+  try {
+    const auth = requireAuth(await authenticateRequest(request));
+    if (isHttpResponse(auth)) return auth;
 
-  if (isHttpResponse(auth)) {
-    return auth;
+    const payload = (await request.json().catch(() => null)) as unknown;
+
+    if (!isScanUpload(payload)) {
+      return NextResponse.json({ error: "Invalid scan payload" }, { status: 400 });
+    }
+
+    const upload: ScanUpload = { ...payload, orgId: auth.orgId };
+    const { repo, scan, issues } = await createScan(upload);
+
+    return NextResponse.json(
+      {
+        repo,
+        scan,
+        issuesCreated: issues.length
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    logger.error("Route error", {
+      route: "POST /api/scans",
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Internal error" },
+      { status: 500 }
+    );
   }
-
-  const payload = (await request.json()) as unknown;
-
-  if (!isScanUpload(payload)) {
-    return NextResponse.json({ error: "invalid scan payload" }, { status: 400 });
-  }
-
-  const upload: ScanUpload = auth ? { ...payload, orgId: auth.orgId } : payload;
-  const { repo, scan, issues } = await createScan(upload);
-
-  return NextResponse.json(
-    {
-      repo,
-      scan,
-      issuesCreated: issues.length
-    },
-    { status: 201 }
-  );
 }
 
 function isScanUpload(payload: unknown): payload is ScanUpload {
@@ -36,11 +45,38 @@ function isScanUpload(payload: unknown): payload is ScanUpload {
 
   const candidate = payload as Record<string, unknown>;
 
-  return (
-    typeof candidate["root"] === "string" &&
-    typeof candidate["startedAt"] === "string" &&
-    typeof candidate["finishedAt"] === "string" &&
-    typeof candidate["healthScore"] === "number" &&
-    Array.isArray(candidate["issues"])
-  );
+  if (
+    typeof candidate["root"] !== "string" ||
+    candidate["root"].length > 1024 ||
+    typeof candidate["startedAt"] !== "string" ||
+    !Number.isFinite(Date.parse(candidate["startedAt"])) ||
+    typeof candidate["finishedAt"] !== "string" ||
+    !Number.isFinite(Date.parse(candidate["finishedAt"])) ||
+    typeof candidate["healthScore"] !== "number" ||
+    candidate["healthScore"] < 0 ||
+    candidate["healthScore"] > 100 ||
+    !Array.isArray(candidate["issues"]) ||
+    candidate["issues"].length > 10000
+  ) {
+    return false;
+  }
+
+  for (const issue of candidate["issues"]) {
+    if (!issue || typeof issue !== "object") {
+      return false;
+    }
+
+    const i = issue as Record<string, unknown>;
+
+    if (
+      typeof i["detectorCode"] !== "string" ||
+      typeof i["code"] !== "string" ||
+      typeof i["severity"] !== "string" ||
+      typeof i["message"] !== "string"
+    ) {
+      return false;
+    }
+  }
+
+  return true;
 }

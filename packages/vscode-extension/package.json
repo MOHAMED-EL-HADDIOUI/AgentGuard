@@ -28,7 +28,7 @@
   "scripts": {
     "build": "tsup src/extension.ts --format cjs --external vscode --sourcemap --clean",
     "lint": "eslint .",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

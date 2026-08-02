@@ -1,0 +1,857 @@
+openapi: 3.1.0
+info:
+  title: AgentGuard Dashboard API
+  version: 0.1.0
+  description: REST API for AgentGuard repository health monitoring dashboard.
+servers:
+  - url: /api
+
+security:
+  - BearerAuth: []
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: API key passed as Bearer token in Authorization header.
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+
+    RepoProvider:
+      type: string
+      enum: [github, gitlab, manual]
+
+    Plan:
+      type: string
+      enum: [free, pro, team, enterprise]
+
+    Severity:
+      type: string
+      enum: [info, low, medium, high, critical]
+
+    IssueStatus:
+      type: string
+      enum: [open, fixed, ignored]
+
+    Repo:
+      type: object
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        name:
+          type: string
+        provider:
+          $ref: "#/components/schemas/RepoProvider"
+        remoteUrl:
+          type: string
+
+    Scan:
+      type: object
+      properties:
+        id:
+          type: string
+        repoId:
+          type: string
+        healthScore:
+          type: number
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+
+    Issue:
+      type: object
+      properties:
+        id:
+          type: string
+        scanId:
+          type: string
+        code:
+          type: string
+        detectorCode:
+          type: string
+        severity:
+          $ref: "#/components/schemas/Severity"
+        status:
+          $ref: "#/components/schemas/IssueStatus"
+        title:
+          type: string
+        message:
+          type: string
+        filePath:
+          type: string
+        recommendation:
+          type: string
+
+    ApiKey:
+      type: object
+      properties:
+        id:
+          type: string
+        orgId:
+          type: string
+        name:
+          type: string
+        tokenPreview:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    DashboardData:
+      type: object
+      properties:
+        org:
+          type: object
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            plan:
+              $ref: "#/components/schemas/Plan"
+        repos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Repo"
+        scans:
+          type: array
+          items:
+            $ref: "#/components/schemas/Scan"
+        issues:
+          type: array
+          items:
+            $ref: "#/components/schemas/Issue"
+        apiKeys:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiKey"
+        auditLog:
+          type: array
+          items:
+            type: object
+        healthScore:
+          type: number
+        openIssues:
+          type: number
+        totalRepos:
+          type: number
+
+    HealthCheck:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        version:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        database:
+          type: string
+          enum: [ok, error]
+
+    NotificationResult:
+      type: object
+      properties:
+        delivered:
+          type: boolean
+        channel:
+          type: string
+          enum: [slack, discord, email]
+        target:
+          type: string
+        provider:
+          type: string
+          enum: [slack, discord, resend, local]
+        message:
+          type: string
+
+    CheckoutResult:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum: [stripe, local]
+        plan:
+          $ref: "#/components/schemas/Plan"
+        seats:
+          type: number
+        checkoutUrl:
+          type: string
+        sessionId:
+          type: string
+        message:
+          type: string
+
+paths:
+  /health:
+    get:
+      summary: Health check
+      description: Returns service health status. No authentication required.
+      security: []
+      tags: [System]
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthCheck"
+        "503":
+          description: Service is degraded (database unreachable)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthCheck"
+
+  /repos:
+    get:
+      summary: List repositories
+      description: Returns all repositories for the authenticated org.
+      tags: [Repos]
+      responses:
+        "200":
+          description: Repository list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  repos:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Repo"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      summary: Register a repository
+      description: Registers a new repository for the authenticated org.
+      tags: [Repos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                provider:
+                  $ref: "#/components/schemas/RepoProvider"
+                remoteUrl:
+                  type: string
+      responses:
+        "201":
+          description: Repository created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Repo"
+        "400":
+          description: Invalid payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /repos/{id}/scans:
+    get:
+      summary: List scans for a repository
+      description: Returns all scans for the specified repository.
+      tags: [Scans]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Scan list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Scan"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Repo not found
+
+  /repos/{id}/health:
+    get:
+      summary: Get repository health summary
+      description: Returns the latest health score and issue breakdown for a repo.
+      tags: [Repos]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Health summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  latestScore:
+                    type: number
+                  openIssues:
+                    type: number
+                  scans:
+                    type: number
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Repo not found
+
+  /scans:
+    post:
+      summary: Upload a scan result
+      description: Uploads a scan result with issues from CLI or CI.
+      tags: [Scans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [root, startedAt, finishedAt, healthScore, issues]
+              properties:
+                root:
+                  type: string
+                  maxLength: 1024
+                repoName:
+                  type: string
+                provider:
+                  $ref: "#/components/schemas/RepoProvider"
+                remoteUrl:
+                  type: string
+                startedAt:
+                  type: string
+                  format: date-time
+                finishedAt:
+                  type: string
+                  format: date-time
+                healthScore:
+                  type: number
+                  minimum: 0
+                  maximum: 100
+                issues:
+                  type: array
+                  maxItems: 10000
+                  items:
+                    type: object
+                    required: [detectorCode, code, severity, message]
+                    properties:
+                      detectorCode:
+                        type: string
+                      code:
+                        type: string
+                      severity:
+                        $ref: "#/components/schemas/Severity"
+                      title:
+                        type: string
+                      message:
+                        type: string
+                      filePath:
+                        type: string
+                      recommendation:
+                        type: string
+      responses:
+        "201":
+          description: Scan uploaded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  repo:
+                    $ref: "#/components/schemas/Repo"
+                  scan:
+                    $ref: "#/components/schemas/Scan"
+                  issuesCreated:
+                    type: number
+        "400":
+          description: Invalid payload
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /issues:
+    get:
+      summary: List open issues
+      description: Returns all open issues for the authenticated org.
+      tags: [Issues]
+      responses:
+        "200":
+          description: Issue list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  issues:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Issue"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /issues/{id}/resolve:
+    post:
+      summary: Resolve an issue
+      description: Updates the status of an issue (fixed, ignored).
+      tags: [Issues]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: "#/components/schemas/IssueStatus"
+      responses:
+        "200":
+          description: Issue resolved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Issue"
+        "400":
+          description: Invalid status
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Issue not found
+
+  /orgs/{id}/overview:
+    get:
+      summary: Get org dashboard data
+      description: Returns the full dashboard data for an org (repos, scans, issues, API keys, audit log).
+      tags: [Orgs]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardData"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Org not found
+
+  /orgs/{id}/api-keys:
+    get:
+      summary: List API keys
+      description: Returns all API keys for the specified org.
+      tags: [API Keys]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: API key list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  apiKeys:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApiKey"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      summary: Create an API key
+      description: Creates a new API key for the specified org.
+      tags: [API Keys]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+      responses:
+        "201":
+          description: API key created (token shown once)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiKey"
+                properties:
+                  token:
+                    type: string
+                    description: Full token, shown only at creation time.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /orgs/{id}/api-keys/{keyId}:
+    delete:
+      summary: Revoke an API key
+      description: Permanently revokes an API key.
+      tags: [API Keys]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: keyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: API key revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: API key not found
+
+  /billing/checkout:
+    post:
+      summary: Create a Stripe checkout session
+      description: Creates a Stripe checkout session for upgrading an org's plan.
+      tags: [Billing]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                orgId:
+                  type: string
+                plan:
+                  $ref: "#/components/schemas/Plan"
+                seats:
+                  type: number
+                  minimum: 1
+                  maximum: 1000
+                successUrl:
+                  type: string
+                cancelUrl:
+                  type: string
+      responses:
+        "200":
+          description: Checkout session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "502":
+          description: Stripe API error
+
+  /billing/webhook:
+    post:
+      summary: Stripe webhook receiver
+      description: Receives Stripe webhook events. Signature verification skipped when STRIPE_WEBHOOK_SECRET is not configured.
+      security: []
+      tags: [Billing]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Webhook received
+        "400":
+          description: Invalid signature
+
+  /notifications/test:
+    post:
+      summary: Send a test notification
+      description: Sends a test notification via Slack, Discord, or email.
+      tags: [Notifications]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                channel:
+                  type: string
+                  enum: [slack, discord, email]
+                  default: slack
+                target:
+                  type: string
+                  description: Webhook URL or email address. Falls back to env vars.
+                subject:
+                  type: string
+                message:
+                  type: string
+      responses:
+        "200":
+          description: Notification result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationResult"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /repos:
+    get:
+      summary: List repositories
+      tags: [Repos]
+      responses:
+        "200":
+          description: Repository list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  repos:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Repo"
+
+  /repos/{id}/scans:
+    get:
+      summary: List scans for a repository
+      tags: [Scans]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Scan list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Scan"
+
+  /repos/{id}/health:
+    get:
+      summary: Get repository health summary
+      tags: [Repos]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Health summary
+
+  /scans:
+    post:
+      summary: Upload a scan result
+      tags: [Scans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [root, startedAt, finishedAt, healthScore, issues]
+              properties:
+                root:
+                  type: string
+                healthScore:
+                  type: number
+                issues:
+                  type: array
+                  items:
+                    type: object
+      responses:
+        "201":
+          description: Scan uploaded
+
+  /issues:
+    get:
+      summary: List open issues
+      tags: [Issues]
+      responses:
+        "200":
+          description: Issue list
+
+  /issues/{id}/resolve:
+    post:
+      summary: Resolve an issue
+      tags: [Issues]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: "#/components/schemas/IssueStatus"
+      responses:
+        "200":
+          description: Issue resolved
+
+  /orgs/{id}/overview:
+    get:
+      summary: Get org dashboard data
+      tags: [Orgs]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Dashboard data
+
+  /orgs/{id}/api-keys:
+    get:
+      summary: List API keys
+      tags: [API Keys]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: API key list
+    post:
+      summary: Create an API key
+      tags: [API Keys]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "201":
+          description: API key created
+
+  /orgs/{id}/api-keys/{keyId}:
+    delete:
+      summary: Revoke an API key
+      tags: [API Keys]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: keyId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: API key revoked
+
+  /billing/checkout:
+    post:
+      summary: Create a Stripe checkout session
+      tags: [Billing]
+      responses:
+        "200":
+          description: Checkout session created
+
+  /billing/webhook:
+    post:
+      summary: Stripe webhook receiver
+      tags: [Billing]
+      security: []
+      responses:
+        "200":
+          description: Webhook received
+
+  /notifications/test:
+    post:
+      summary: Send a test notification
+      tags: [Notifications]
+      responses:
+        "200":
+          description: Notification result
+
+components:
+  responses:
+    Unauthorized:
+      description: Missing or invalid API key
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

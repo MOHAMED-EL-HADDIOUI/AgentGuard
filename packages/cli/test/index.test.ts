@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { buildCli, formatScanResult } from "../src/index.js";
 
+const stripAnsi = (s: string) =>
+  s.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g"), "");
+
 describe("buildCli", () => {
   it("registers the scan command", () => {
     const command = buildCli();
@@ -30,8 +33,9 @@ describe("formatScanResult", () => {
       ]
     });
 
-    expect(output).toContain("Health score: 85/100");
-    expect(output).toContain("[HIGH] CLOUD_SYNC_REPO");
-    expect(output).toContain("Move the repository.");
+    const clean = stripAnsi(output);
+    expect(clean).toContain("Health score: 85/100");
+    expect(clean).toContain("[HIGH] CLOUD_SYNC_REPO");
+    expect(clean).toContain("Move the repository.");
   });
 });

@@ -33,20 +33,30 @@ export function activate(context: vscode.ExtensionContext): void {
       return undefined;
     }
 
-    const result = await runScan({
-      root: workspaceFolder.uri.fsPath,
-      enableIoBenchmark: false
-    });
-    updateStatusBar(statusBar, result);
-    updateDiagnostics(diagnostics, workspaceFolder, result.issues);
+    try {
+      const result = await runScan({
+        root: workspaceFolder.uri.fsPath,
+        enableIoBenchmark: false
+      });
+      updateStatusBar(statusBar, result);
+      updateDiagnostics(diagnostics, workspaceFolder, result.issues);
 
-    if (showMessage) {
-      await vscode.window.showInformationMessage(
-        `AgentGuard health score: ${result.healthScore} (${result.issues.length} issues)`
-      );
+      if (showMessage) {
+        await vscode.window.showInformationMessage(
+          `AgentGuard health score: ${result.healthScore} (${result.issues.length} issues)`
+        );
+      }
+
+      return result;
+    } catch (error) {
+      if (showMessage) {
+        await vscode.window.showErrorMessage(
+          `AgentGuard scan failed: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+
+      return undefined;
     }
-
-    return result;
   }
 
   const scanCommand = vscode.commands.registerCommand("agentguard.scan", async () => {
@@ -133,6 +143,14 @@ export function activate(context: vscode.ExtensionContext): void {
     codeActions,
     saveWatcher
   );
+
+  context.subscriptions.push({
+    dispose() {
+      if (scanTimer) {
+        clearTimeout(scanTimer);
+      }
+    }
+  });
 
   void scanWorkspace(false);
 }

@@ -1,13 +1,18 @@
 #!/usr/bin/env node
-import { watch } from "node:fs";
+import path from "node:path";
 import { createInterface } from "node:readline/promises";
-import { stdin, stdout } from "node:process";
+import { stdin, stdout, stderr } from "node:process";
 import { fileURLToPath } from "node:url";
+
+import chokidar from "chokidar";
+import pc from "picocolors";
 
 import {
   applyFixes,
   createFixPlan,
+  hasBlockingIssue,
   runScan,
+  severityRank,
   type AppliedFix,
   type FixAction,
   type ScanIssue,
@@ -22,7 +27,19 @@ export function buildCli(): Command {
   program
     .name("agentguard")
     .description("Environment hygiene for AI coding agents.")
-    .version("0.0.0");
+    .version("0.0.0")
+    .addHelpText(
+      "after",
+      `
+Examples:
+  agentguard scan                                 Run a scan on the current directory
+  agentguard scan --ci --fail-on=high             CI mode, exit 1 if high+ issues found
+  agentguard fix --dry-run                        Preview fixes without applying
+  agentguard doctor                               Interactive fix mode
+  agentguard watch                                Watch for changes and re-scan
+
+Severity levels (from lowest to highest): info, low, medium, high, critical`
+    );
 
   program
     .command("scan")
@@ -67,12 +84,22 @@ export function buildCli(): Command {
             uploadMetadata.repoName = options.repoName;
           }
 
-          await uploadScanResult(
-            result,
-            options.apiUrl,
-            options.apiKey,
-            uploadMetadata
-          );
+          try {
+            stderr.write("Uploading scan metadata...\n");
+            await uploadScanResult(
+              result,
+              options.apiUrl,
+              options.apiKey,
+              uploadMetadata
+            );
+            stderr.write(pc.green("Upload complete.\n"));
+          } catch (err) {
+            stderr.write(
+              pc.yellow(
+                `Warning: scan upload failed: ${err instanceof Error ? err.message : String(err)}\n`
+              )
+            );
+          }
         }
 
         if (options.json) {
@@ -195,15 +222,17 @@ export function buildCli(): Command {
 }
 
 export function formatScanResult(result: ScanResult): string {
+  const scoreColor =
+    result.healthScore >= 90 ? pc.green : result.healthScore >= 50 ? pc.yellow : pc.red;
   const lines = [
-    "AgentGuard scan",
+    pc.bold("AgentGuard scan"),
     `Root: ${result.root}`,
-    `Health score: ${result.healthScore}/100`,
+    `Health score: ${pc.bold(scoreColor(String(result.healthScore)))}/100`,
     `Issues found: ${result.issues.length}`
   ];
 
   if (result.issues.length === 0) {
-    lines.push("", "No environment hygiene issues found.");
+    lines.push("", pc.green("No environment hygiene issues found."));
     return lines.join("\n");
   }
 
@@ -217,17 +246,26 @@ export function formatScanResult(result: ScanResult): string {
 }
 
 function formatIssue(issue: ScanIssue): string {
+  const severityColor: Record<string, (s: string) => string> = {
+    critical: pc.red,
+    high: pc.yellow,
+    medium: (s: string) => pc.yellow(pc.dim(s)),
+    low: pc.cyan,
+    info: pc.dim
+  };
+
+  const color = severityColor[issue.severity] ?? ((s: string) => s);
   const lines = [
-    `- [${issue.severity.toUpperCase()}] ${issue.code}: ${issue.title}`,
+    `- [${color(issue.severity.toUpperCase())}] ${issue.code}: ${issue.title}`,
     `  ${issue.message}`
   ];
 
   if (issue.filePath) {
-    lines.push(`  File: ${issue.filePath}`);
+    lines.push(`  ${pc.dim(`File: ${issue.filePath}`)}`);
   }
 
   if (issue.recommendation) {
-    lines.push(`  Fix: ${issue.recommendation}`);
+    lines.push(`  ${pc.dim(`Fix: ${issue.recommendation}`)}`);
   }
 
   return lines.join("\n");
@@ -235,11 +273,11 @@ function formatIssue(issue: ScanIssue): string {
 
 function formatFixPlan(actions: FixAction[]): string {
   if (actions.length === 0) {
-    return "No repair actions are available.";
+    return pc.green("No repair actions are available.");
   }
 
   return [
-    "Repair plan",
+    pc.bold("Repair plan"),
     ...actions.map(
       (action) => `- [${action.safety}] ${action.title}: ${action.description}`
     )
@@ -253,8 +291,16 @@ function formatAppliedFixes(fixes: AppliedFix[]): string {
 
   return [
     "",
-    "Fix results",
-    ...fixes.map((fix) => `- [${fix.status}] ${fix.actionId}: ${fix.message}`)
+    pc.bold("Fix results"),
+    ...fixes.map((fix) => {
+      const statusColor =
+        fix.status === "applied"
+          ? pc.green
+          : fix.status === "failed"
+            ? pc.red
+            : pc.yellow;
+      return `- [${statusColor(fix.status)}] ${fix.actionId}: ${fix.message}`;
+    })
   ].join("\n");
 }
 
@@ -291,35 +337,62 @@ async function runWatch(
 ): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   let previousIssueKeys = new Set<string>();
+  let isScanning = false;
 
   async function scanNow(): Promise<void> {
-    const result = await runScan({
-      root,
-      enableIoBenchmark: options.enableIoBenchmark ?? true
-    });
-    const currentIssueKeys = issueKeys(result);
-    const newIssues = result.issues.filter(
-      (issue) =>
-        !previousIssueKeys.has(issueKey(issue)) &&
-        severityRank(issue.severity) >=
-          severityRank(options.webhookMinSeverity ?? "high")
-    );
-
-    console.log(
-      `[${new Date().toISOString()}] health=${result.healthScore} issues=${result.issues.length}`
-    );
-
-    if (options.webhookUrl && newIssues.length > 0) {
-      await sendWatchWebhook(options.webhookUrl, result, newIssues);
+    if (isScanning) {
+      return;
     }
 
-    previousIssueKeys = currentIssueKeys;
+    isScanning = true;
+
+    try {
+      const result = await runScan({
+        root,
+        enableIoBenchmark: options.enableIoBenchmark ?? true
+      });
+      const currentIssueKeys = issueKeys(result);
+      const newIssues = result.issues.filter(
+        (issue) =>
+          !previousIssueKeys.has(issueKey(issue)) &&
+          severityRank(issue.severity) >=
+            severityRank(options.webhookMinSeverity ?? "high")
+      );
+
+      console.log(
+        `[${new Date().toISOString()}] health=${result.healthScore} issues=${result.issues.length}`
+      );
+
+      if (options.webhookUrl && newIssues.length > 0) {
+        try {
+          await sendWatchWebhook(options.webhookUrl, result, newIssues);
+        } catch (err) {
+          console.error(
+            "Webhook notification failed:",
+            err instanceof Error ? err.message : String(err)
+          );
+        }
+      }
+
+      previousIssueKeys = currentIssueKeys;
+    } catch (err) {
+      console.error("Scan failed:", err instanceof Error ? err.message : String(err));
+    } finally {
+      isScanning = false;
+    }
   }
 
   await scanNow();
   console.log(`Watching ${root}`);
 
-  watch(root, { recursive: true }, () => {
+  const watcher = chokidar.watch(root, {
+    ignored:
+      /(^|[/\\])(node_modules|\.git|\.next|\.turbo|dist|build|coverage|out)[/\\]/,
+    persistent: true,
+    ignoreInitial: true
+  });
+
+  watcher.on("all", () => {
     if (timer) {
       clearTimeout(timer);
     }
@@ -332,7 +405,17 @@ async function runWatch(
     );
   });
 
-  await new Promise(() => undefined);
+  const shutdown = new Promise<void>((resolve) => {
+    const handler = () => {
+      console.log("\nShutting down watcher...");
+      watcher.close().then(resolve).catch(resolve);
+    };
+
+    process.on("SIGINT", handler);
+    process.on("SIGTERM", handler);
+  });
+
+  await shutdown;
 }
 
 async function uploadScanResult(
@@ -350,7 +433,8 @@ async function uploadScanResult(
     body: JSON.stringify({
       ...result,
       ...definedMetadata(metadata)
-    })
+    }),
+    signal: AbortSignal.timeout(30_000)
   });
 
   if (!response.ok) {
@@ -379,7 +463,8 @@ async function sendWatchWebhook(
         message: issue.message,
         recommendation: issue.recommendation
       }))
-    })
+    }),
+    signal: AbortSignal.timeout(30_000)
   });
 
   if (!response.ok) {
@@ -414,27 +499,20 @@ interface WatchOptions {
   webhookMinSeverity?: Severity;
 }
 
-function hasBlockingIssue(result: ScanResult, failOn: Severity): boolean {
-  const minimum = severityRank(failOn);
-  return result.issues.some((issue) => severityRank(issue.severity) >= minimum);
-}
-
-function severityRank(severity: Severity): number {
-  const ranks: Record<Severity, number> = {
-    info: 0,
-    low: 1,
-    medium: 2,
-    high: 3,
-    critical: 4
-  };
-
-  return ranks[severity] ?? ranks.critical;
-}
-
 function isEntrypoint(): boolean {
-  return process.argv[1] === fileURLToPath(import.meta.url);
+  const argv1 = process.argv[1];
+  if (!argv1) return false;
+  try {
+    const scriptPath = fileURLToPath(import.meta.url);
+    const resolvedArgv = path.resolve(argv1);
+    const resolvedScript = path.resolve(scriptPath);
+    return resolvedArgv === resolvedScript;
+  } catch {
+    return false;
+  }
 }
 
 if (isEntrypoint()) {
-  await buildCli().parseAsync(process.argv);
+  const args = process.argv.slice(2);
+  await buildCli().parseAsync(args, { from: "user" });
 }

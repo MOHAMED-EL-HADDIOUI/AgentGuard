@@ -2,6 +2,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import {
   defaultOrgId,
+  objectRecord,
+  optionalString,
+  planValue,
   updateOrgPlan,
   type OrgRecord,
   type Plan
@@ -73,7 +76,8 @@ export async function createCheckoutSession(
       authorization: `Bearer ${stripeSecret}`,
       "content-type": "application/x-www-form-urlencoded"
     },
-    body
+    body,
+    signal: AbortSignal.timeout(15_000)
   });
   const payload = (await response.json()) as unknown;
 
@@ -104,7 +108,11 @@ export async function handleStripeWebhook(
 ): Promise<BillingWebhookResult> {
   const signingSecret = process.env["STRIPE_WEBHOOK_SECRET"];
 
-  if (signingSecret && !verifyStripeSignature(payload, signature, signingSecret)) {
+  if (!signingSecret) {
+    throw new Error("STRIPE_WEBHOOK_SECRET is not configured. Webhooks are rejected.");
+  }
+
+  if (!verifyStripeSignature(payload, signature, signingSecret)) {
     throw new Error("Invalid Stripe webhook signature.");
   }
 
@@ -205,20 +213,4 @@ function secureCompareHex(left: string, right: string): boolean {
   }
 
   return timingSafeEqual(Buffer.from(left, "hex"), Buffer.from(right, "hex"));
-}
-
-function planValue(value: unknown): Plan {
-  return value === "team" || value === "enterprise" || value === "free"
-    ? value
-    : "pro";
-}
-
-function objectRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
 }

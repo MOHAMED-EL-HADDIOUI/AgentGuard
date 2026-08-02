@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { logger } from "../../../../lib/logger";
+import { authenticateRequest, isHttpResponse, requireAuth } from "../../../../lib/http";
 import {
   sendTestNotification,
   type NotificationChannel,
@@ -7,9 +9,25 @@ import {
 } from "../../../../lib/notifications";
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const payload = notificationInput((await request.json().catch(() => null)) as unknown);
+  try {
+    const auth = requireAuth(await authenticateRequest(request));
+    if (isHttpResponse(auth)) return auth;
 
-  return NextResponse.json(await sendTestNotification(payload));
+    const payload = notificationInput(
+      (await request.json().catch(() => null)) as unknown
+    );
+
+    return NextResponse.json(await sendTestNotification(payload));
+  } catch (error) {
+    logger.error("Route error", {
+      route: "POST /api/notifications/test",
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Internal error" },
+      { status: 500 }
+    );
+  }
 }
 
 function notificationInput(payload: unknown): NotificationInput {

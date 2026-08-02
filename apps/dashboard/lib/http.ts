@@ -9,17 +9,38 @@ export async function authenticateRequest(
 
   if (!token) {
     return apiKeyRequired()
-      ? NextResponse.json({ error: "missing api key" }, { status: 401 })
+      ? NextResponse.json({ error: "Missing API key" }, { status: 401 })
       : undefined;
   }
 
   const auth = await authenticateApiKey(token);
 
   if (!auth) {
-    return NextResponse.json({ error: "invalid api key" }, { status: 401 });
+    return NextResponse.json({ error: "Invalid API key" }, { status: 401 });
   }
 
   return auth;
+}
+
+export function requireAuth(
+  auth: ApiKeyAuth | NextResponse | undefined
+): ApiKeyAuth | NextResponse {
+  if (auth === undefined) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+
+  return auth;
+}
+
+export function requireOrgAccess(
+  auth: ApiKeyAuth,
+  resourceOrgId: string
+): NextResponse | undefined {
+  if (auth.orgId !== resourceOrgId) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  return undefined;
 }
 
 export function isHttpResponse(value: unknown): value is NextResponse {

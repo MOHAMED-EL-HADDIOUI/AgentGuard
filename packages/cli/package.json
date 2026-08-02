@@ -27,6 +27,8 @@
   },
   "dependencies": {
     "@agentguard/core": "workspace:*",
-    "commander": "^15.0.0"
+    "chokidar": "^4.0.3",
+    "commander": "^15.0.0",
+    "picocolors": "^1.1.1"
   }
 }

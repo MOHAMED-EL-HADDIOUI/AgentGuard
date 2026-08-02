@@ -7,6 +7,8 @@ import { diskIoDetector } from "./diskIo.js";
 import { envDriftDetector } from "./envDrift.js";
 import { filePermissionsDetector } from "./filePermissions.js";
 import { gitHooksDetector } from "./gitHooks.js";
+import { gitignoreDetector } from "./gitignore.js";
+import { largeFilesDetector } from "./largeFiles.js";
 import { lineEndingsDetector } from "./lineEndings.js";
 import { lockfileDriftDetector } from "./lockfileDrift.js";
 import { monorepoStructureDetector } from "./monorepoStructure.js";
@@ -23,6 +25,8 @@ export const allDetectors: Detector[] = [
   cloudSyncDetector,
   wslBoundaryDetector,
   gitHooksDetector,
+  gitignoreDetector,
+  largeFilesDetector,
   lineEndingsDetector,
   lockfileDriftDetector,
   pythonEnvDetector,
@@ -40,17 +44,6 @@ export const allDetectors: Detector[] = [
   toolingVersionDetector
 ];
 
-export const phaseOneDetectors: Detector[] = [
-  cloudSyncDetector,
-  wslBoundaryDetector,
-  gitHooksDetector,
-  lineEndingsDetector,
-  lockfileDriftDetector,
-  secretsDetector,
-  brokenSymlinksDetector,
-  staleBuildCacheDetector
-];
-
 export {
   agentConfigDetector,
   antivirusDetector,
@@ -61,6 +54,8 @@ export {
   envDriftDetector,
   filePermissionsDetector,
   gitHooksDetector,
+  gitignoreDetector,
+  largeFilesDetector,
   lineEndingsDetector,
   lockfileDriftDetector,
   monorepoStructureDetector,

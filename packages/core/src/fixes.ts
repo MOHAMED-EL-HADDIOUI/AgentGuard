@@ -1,5 +1,9 @@
+import { exec } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
+
+const execAsync = promisify(exec);
 
 import type {
   AppliedFix,
@@ -24,6 +28,23 @@ charset = utf-8
 end_of_line = lf
 insert_final_newline = true
 trim_trailing_whitespace = true
+`;
+
+const BASELINE_GITIGNORE = `node_modules/
+.env
+.next
+.turbo
+dist
+build
+.cache
+.vscode
+.idea
+*.pyc
+__pycache__
+.DS_Store
+Thumbs.db
+*.log
+.pnpm-store
 `;
 
 export function createFixPlan(result: ScanResult): FixPlan {
@@ -201,6 +222,331 @@ function actionsForIssue(issue: ScanIssue): FixAction[] {
           "Copy the repository to a native, non-synced development folder, verify the copy, then archive the old folder."
         )
       ];
+    case "GITIGNORE_MISSING":
+      return [
+        writeFileAction(
+          "write-gitignore",
+          issue.code,
+          ".gitignore",
+          BASELINE_GITIGNORE,
+          "Generate a baseline .gitignore with common patterns for Node.js projects."
+        )
+      ];
+    case "LARGE_FILE":
+      return filePath
+        ? [
+            manualAction(
+              `handle-large-file:${filePath}`,
+              issue.code,
+              "Handle large file",
+              `Add ${filePath} to .gitignore, or migrate it to Git LFS if it must be versioned.`
+            )
+          ]
+        : [];
+    case "GIT_LFS_HOOK_MISSING":
+      return [
+        manualAction(
+          "install-lfs-hooks",
+          issue.code,
+          "Install Git LFS hooks",
+          "Run `git lfs install` in the repository to register LFS smudge/clean filters and hooks."
+        )
+      ];
+    case "GIT_UNCOMMITTED_CHANGES":
+      return [
+        manualAction(
+          "commit-changes",
+          issue.code,
+          "Commit uncommitted changes",
+          "Review the working tree and index, then commit or stash pending changes before running agents."
+        )
+      ];
+    case "ENV_MISSING_KEYS":
+      return [
+        manualAction(
+          "sync-env-keys",
+          issue.code,
+          "Populate missing environment keys",
+          "Copy missing keys from .env.example into .env and set appropriate values."
+        )
+      ];
+    case "ENV_UNDOCUMENTED_KEYS":
+      return [
+        manualAction(
+          "document-env-keys",
+          issue.code,
+          "Document undocumented environment keys",
+          "Add undocumented .env keys to .env.example so the project's environment contract is clear."
+        )
+      ];
+    case "ENV_LOCAL_FILE_MISSING":
+      return [
+        manualAction(
+          "create-env-file",
+          issue.code,
+          "Create missing .env file",
+          "Copy .env.example to .env and fill in the values for your local environment."
+        )
+      ];
+    case "CASE_COLLISION":
+      return [
+        manualAction(
+          "resolve-case-collision",
+          issue.code,
+          "Resolve filename case collision",
+          "Choose a single casing convention for colliding filenames and remove or rename the duplicates."
+        )
+      ];
+    case "PATH_TOO_LONG":
+      return filePath
+        ? [
+            manualAction(
+              `shorten-path:${filePath}`,
+              issue.code,
+              "Shorten file path",
+              `Move or rename ${filePath} to reduce its absolute path length below 240 characters.`
+            )
+          ]
+        : [];
+    case "PATH_RESERVED_CHARACTER":
+    case "PATH_RESERVED_WINDOWS_NAME":
+      return filePath
+        ? [
+            manualAction(
+              `rename-safe-path:${filePath}`,
+              issue.code,
+              "Rename to safe path",
+              `Rename ${filePath} to remove reserved characters or Windows-reserved names.`
+            )
+          ]
+        : [];
+    case "MONOREPO_NESTED_GIT":
+      return filePath
+        ? [
+            manualAction(
+              `remove-nested-git:${filePath}`,
+              issue.code,
+              "Remove nested Git repository",
+              `Move ${filePath} out of this monorepo or remove its .git directory if it is no longer tracked independently.`
+            )
+          ]
+        : [];
+    case "MONOREPO_DUPLICATE_PACKAGE_NAME":
+      return [
+        manualAction(
+          "resolve-duplicate-names",
+          issue.code,
+          "Resolve duplicate package names",
+          "Rename conflicting workspace packages so each has a unique npm name."
+        )
+      ];
+    case "MONOREPO_DEPENDENCY_VERSION_CONFLICT":
+      return [
+        manualAction(
+          "align-dependency-versions",
+          issue.code,
+          "Align dependency versions",
+          "Review conflicting dependency versions and pin a single version across all workspace packages."
+        )
+      ];
+    case "PYTHON_VENV_OUTSIDE_REPO":
+      return [
+        manualAction(
+          "migrate-python-venv",
+          issue.code,
+          "Move virtual environment into the repository",
+          "Create or activate a virtual environment inside the repository root. Deactivate the external one."
+        )
+      ];
+    case "PYTHON_MULTIPLE_VENVS":
+      return [
+        manualAction(
+          "consolidate-python-venvs",
+          issue.code,
+          "Consolidate Python virtual environments",
+          "Remove unused venv directories and keep only the active one."
+        )
+      ];
+    case "PYTHON_REQUIREMENTS_STALE_VENV":
+      return [
+        manualAction(
+          "refresh-python-venv",
+          issue.code,
+          "Refresh stale Python virtual environment",
+          "Reinstall dependencies from the updated requirements file into the venv."
+        )
+      ];
+    case "PYTHON_VERSION_CONFLICT":
+      return [
+        manualAction(
+          "align-python-versions",
+          issue.code,
+          "Align Python version declarations",
+          "Pick a single Python version and update .python-version, runtime.txt, and pyproject.toml to match."
+        )
+      ];
+    case "GITIGNORE_TOO_PERMISSIVE":
+      return [
+        manualAction(
+          "tighten-gitignore",
+          issue.code,
+          "Tighten .gitignore rules",
+          "Replace broad wildcard entries in .gitignore with explicit patterns that match only specific paths."
+        )
+      ];
+    case "GITIGNORE_MISSING_AGENT_PATTERNS":
+      return [
+        {
+          id: "write-agent-gitignore-append",
+          issueCode: issue.code,
+          title: "Append agent patterns to .gitignore",
+          description:
+            "Add common build/cache/dependency ignore patterns to .gitignore.",
+          operation: "manual",
+          safety: "manual"
+        }
+      ];
+    case "AGENT_CONFIG_MULTIPLE_RULE_FILES":
+      return [
+        manualAction(
+          "consolidate-agent-rules",
+          issue.code,
+          "Consolidate agent rule files",
+          "Keep only one primary rule file (CLAUDE.md, .cursorrules, or .windsurfrules) and remove the others to avoid conflicts."
+        )
+      ];
+    case "AGENT_CONFIG_INVALID_JSON":
+    case "AGENT_CONFIG_BROKEN_PATH":
+      return filePath
+        ? [
+            manualAction(
+              `fix-agent-config:${filePath}`,
+              issue.code,
+              "Fix agent configuration",
+              `Repair or remove the misconfigured agent config at ${filePath}.`
+            )
+          ]
+        : [];
+    case "MCP_SERVER_COMMAND_NOT_FOUND":
+      return [
+        manualAction(
+          "install-mcp-command",
+          issue.code,
+          "Install missing MCP server command",
+          "Install the required CLI tool referenced in the MCP configuration or remove the server entry."
+        )
+      ];
+    case "MCP_SERVER_INVALID_URL":
+      return [
+        manualAction(
+          "fix-mcp-url",
+          issue.code,
+          "Fix invalid MCP server URL",
+          "Correct the MCP server URL to a valid, reachable endpoint."
+        )
+      ];
+    case "MCP_SERVER_UNSUPPORTED_URL_PROTOCOL":
+      return [
+        manualAction(
+          "fix-mcp-url-protocol",
+          issue.code,
+          "Fix unsupported MCP server URL protocol",
+          "Replace the unsupported URL protocol (e.g. ftp://) with https:// or remove the server."
+        )
+      ];
+    case "DISK_IO_SLOW_PATH":
+      return [
+        manualAction(
+          "move-to-faster-disk",
+          issue.code,
+          "Move repository to faster storage",
+          "Migrate the repository from this slow disk (network share, USB, or degraded SSD) to a local NVMe or SSD volume."
+        )
+      ];
+    case "DISK_IO_BENCHMARK_FAILED":
+      return [
+        manualAction(
+          "disk-io-check-permissions",
+          issue.code,
+          "Investigate disk I/O failure",
+          "The disk latency benchmark failed. Check filesystem permissions and disk health."
+        )
+      ];
+    case "TOOLING_PACKAGE_JSON_INVALID":
+      return [
+        manualAction(
+          "fix-package-json",
+          issue.code,
+          "Fix invalid package.json",
+          "Repair the unparseable package.json so tooling can read it."
+        )
+      ];
+    case "TOOLING_NODE_VERSION_MISMATCH":
+    case "TOOLING_PNPM_VERSION_MISMATCH":
+      return [
+        manualAction(
+          "update-tooling-version",
+          issue.code,
+          "Update tooling version",
+          "Install the required Node.js/pnpm version matching the package.json engines field."
+        )
+      ];
+    case "TOOLING_NODE_VERSION_FILES_CONFLICT":
+      return [
+        manualAction(
+          "align-node-version-files",
+          issue.code,
+          "Align Node.js version files",
+          "Make .node-version and .nvmrc specify the same Node.js version."
+        )
+      ];
+    case "TOOLING_TOOL_VERSIONS_NODE_MISMATCH":
+      return [
+        manualAction(
+          "align-asdf-node-version",
+          issue.code,
+          "Align Node.js version in .tool-versions",
+          "Update .tool-versions Node.js entry to match the project's expected version."
+        )
+      ];
+    case "LOCKFILE_MULTIPLE":
+      return [
+        manualAction(
+          "remove-extra-lockfiles",
+          issue.code,
+          "Remove extra lockfiles",
+          "Delete conflicting lockfiles (e.g. package-lock.json next to pnpm-lock.yaml) and commit only the one your package manager uses."
+        )
+      ];
+    case "CONFIG_UNEXPECTED_EXECUTABLE":
+      return filePath
+        ? [
+            manualAction(
+              `unset-executable:${filePath}`,
+              issue.code,
+              "Remove unexpected executable bit",
+              `Review ${filePath} — this config/documentation file has an executable bit that may not be intentional. Remove it with chmod -x.`
+            )
+          ]
+        : [];
+    case "GIT_WORKTREES_PRESENT":
+      return [
+        manualAction(
+          "review-git-worktrees",
+          issue.code,
+          "Review Git worktrees",
+          "AgentGuard detected git worktrees. Ensure worktree-aware tooling handles them correctly and prune stale worktrees."
+        )
+      ];
+    case "ANTIVIRUS_INTERFERENCE_SIGNAL":
+      return [
+        manualAction(
+          "configure-antivirus-exclusions",
+          issue.code,
+          "Configure antivirus exclusions",
+          "Add the repository root and Node.js tooling directories to your antivirus exclusion list to prevent build and file-watch interference."
+        )
+      ];
     default:
       return issue.recommendation
         ? [
@@ -273,6 +619,8 @@ async function applyAction(root: string, action: FixAction): Promise<AppliedFix>
     case "clear-cache":
     case "remove-file":
       return removePath(root, action);
+    case "run-command":
+      return runCommand(root, action);
     default:
       return {
         actionId: action.id,
@@ -335,6 +683,74 @@ async function removePath(root: string, action: FixAction): Promise<AppliedFix> 
     status: "applied",
     message: `Removed ${action.filePath}.`
   };
+}
+
+const SAFE_COMMANDS = new Set([
+  "npm",
+  "npx",
+  "pnpm",
+  "yarn",
+  "node",
+  "git",
+  "chmod",
+  "mkdir",
+  "rm",
+  "cp",
+  "mv",
+  "cat",
+  "head",
+  "tail",
+  "grep",
+  "find"
+]);
+
+function isCommandSafe(command: string): boolean {
+  const trimmed = command.trim();
+  const firstToken = trimmed.split(/\s+/)[0] ?? "";
+  const baseName = firstToken.split("/").pop() ?? firstToken;
+  return SAFE_COMMANDS.has(baseName);
+}
+
+async function runCommand(root: string, action: FixAction): Promise<AppliedFix> {
+  if (!action.command) {
+    return {
+      actionId: action.id,
+      status: "failed",
+      message: "No command specified for run-command operation."
+    };
+  }
+
+  if (!isCommandSafe(action.command)) {
+    return {
+      actionId: action.id,
+      status: "failed",
+      message: `Command not in allowlist: ${action.command.split(/\s+/)[0]}`
+    };
+  }
+
+  try {
+    const { stdout, stderr } = await execAsync(action.command, {
+      cwd: root,
+      timeout: 30_000,
+      maxBuffer: 1024 * 1024
+    });
+
+    const detail = stdout.trim() || stderr.trim() || "Command completed.";
+    return {
+      actionId: action.id,
+      status: "applied",
+      message: `${action.description} (${detail.slice(0, 200)})`
+    };
+  } catch (error) {
+    return {
+      actionId: action.id,
+      status: "failed",
+      message:
+        error instanceof Error
+          ? `${error.message.slice(0, 200)}`
+          : "Command execution failed."
+    };
+  }
 }
 
 function actionTarget(root: string, action: FixAction): string {

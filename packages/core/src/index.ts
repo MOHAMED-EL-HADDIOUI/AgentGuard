@@ -3,9 +3,40 @@ import { allDetectors } from "./detectors/index.js";
 import { calculateHealthScore } from "./scoring.js";
 import type { ScanOptions, ScanResult } from "./types.js";
 
-export * from "./detectors/index.js";
-export * from "./fixes.js";
-export * from "./types.js";
+export { allDetectors } from "./detectors/index.js";
+export {
+  agentConfigDetector,
+  antivirusDetector,
+  brokenSymlinksDetector,
+  caseSensitivityDetector,
+  cloudSyncDetector,
+  diskIoDetector,
+  envDriftDetector,
+  filePermissionsDetector,
+  gitHooksDetector,
+  gitignoreDetector,
+  largeFilesDetector,
+  lineEndingsDetector,
+  lockfileDriftDetector,
+  monorepoStructureDetector,
+  pathSafetyDetector,
+  pythonEnvDetector,
+  secretsDetector,
+  staleBuildCacheDetector,
+  toolingVersionDetector,
+  wslBoundaryDetector
+} from "./detectors/index.js";
+export { applyFixes, createFixPlan } from "./fixes.js";
+export { hasBlockingIssue, severityRank } from "./types.js";
+
+export type {
+  AppliedFix,
+  FixAction,
+  ScanIssue,
+  ScanOptions,
+  ScanResult,
+  Severity
+} from "./types.js";
 
 export async function runScan(options: ScanOptions): Promise<ScanResult> {
   const startedAt = new Date().toISOString();

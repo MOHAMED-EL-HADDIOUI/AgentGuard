@@ -1,158 +1,46 @@
-import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 
-import type { ScanIssue, ScanResult } from "@agentguard/core";
+import { severityRank, type ScanIssue } from "@agentguard/core";
 
-export type RepoProvider = "github" | "gitlab" | "manual";
-export type ScanSource = "cli" | "ci" | "daemon" | "ide";
-export type IssueStatus = "open" | "fixed" | "ignored";
-export type Plan = "free" | "pro" | "team" | "enterprise";
+import { logger } from "./logger";
 
-export interface OrgRecord {
-  id: string;
-  name: string;
-  plan: Plan;
-  stripeCustomerId?: string;
-}
+export * from "./store-types";
+export { objectRecord, optionalString, planValue } from "./store-helpers";
 
-export interface RepoRecord {
-  id: string;
-  orgId: string;
-  name: string;
-  provider: RepoProvider;
-  remoteUrl?: string;
-  lastScanAt?: string;
-}
+import type {
+  ApiKeyAuth,
+  ApiKeyRecord,
+  AuditInput,
+  AuditLogRecord,
+  DashboardData,
+  IssueRecord,
+  IssueStatus,
+  OrgRecord,
+  Plan,
+  RegisterRepoInput,
+  RepoRecord,
+  ScanRecord,
+  ScanUpload,
+  StoredApiKeyRecord,
+  StoreAdapter,
+  StoreState
+} from "./store-types";
 
-export interface ScanRecord {
-  id: string;
-  repoId: string;
-  source: ScanSource;
-  triggeredBy?: string;
-  startedAt: string;
-  finishedAt: string;
-  healthScore: number;
-}
-
-export interface IssueRecord {
-  id: string;
-  scanId: string;
-  detectorCode: string;
-  code: string;
-  severity: ScanIssue["severity"];
-  filePath?: string;
-  message: string;
-  recommendation?: string;
-  status: IssueStatus;
-}
-
-export interface ApiKeyRecord {
-  id: string;
-  orgId: string;
-  name?: string;
-  keyPreview: string;
-  createdAt: string;
-  lastUsedAt?: string;
-}
-
-export interface AuditLogRecord {
-  id: string;
-  orgId: string;
-  actor?: string;
-  action: string;
-  target?: string;
-  createdAt: string;
-}
-
-export interface DashboardData {
-  org: OrgRecord;
-  repos: Array<
-    RepoRecord & {
-      healthScore: number;
-      openIssues: number;
-      criticalIssues: number;
-      trend: number[];
-    }
-  >;
-  recentScans: ScanRecord[];
-  openIssues: IssueRecord[];
-  apiKeys: ApiKeyRecord[];
-  auditLog: AuditLogRecord[];
-}
-
-export interface ScanUpload extends ScanResult {
-  orgId?: string;
-  repoName?: string;
-  provider?: RepoProvider;
-  remoteUrl?: string;
-  source?: ScanSource;
-  triggeredBy?: string;
-}
-
-interface StoredApiKeyRecord extends ApiKeyRecord {
-  keyHash: string;
-}
-
-interface StoreState {
-  orgs: OrgRecord[];
-  repos: RepoRecord[];
-  scans: ScanRecord[];
-  issues: IssueRecord[];
-  apiKeys: StoredApiKeyRecord[];
-  auditLog: AuditLogRecord[];
-}
-
-interface AuditInput {
-  orgId: string;
-  actor?: string;
-  action: string;
-  target?: string;
-}
-
-interface StoreAdapter {
-  getDashboardData(orgId: string): Promise<DashboardData | undefined>;
-  registerRepo(input: RegisterRepoInput): Promise<RepoRecord>;
-  createScan(upload: ScanUpload): Promise<{
-    repo: RepoRecord;
-    scan: ScanRecord;
-    issues: IssueRecord[];
-  }>;
-  getRepoScans(repoId: string): Promise<ScanRecord[]>;
-  getRepoHealth(repoId: string): Promise<{
-    score: number;
-    trend: number[];
-    openIssues: number;
-  }>;
-  resolveIssue(
-    issueId: string,
-    status: IssueStatus
-  ): Promise<IssueRecord | undefined>;
-  createApiKey(orgId: string, name?: string): Promise<{
-    apiKey: ApiKeyRecord;
-    token: string;
-  }>;
-  listApiKeys(orgId: string): Promise<ApiKeyRecord[]>;
-  authenticateApiKey(token: string): Promise<ApiKeyAuth | undefined>;
-  updateOrgPlan(input: {
-    orgId: string;
-    plan: Plan;
-    stripeCustomerId?: string;
-    actor?: string;
-  }): Promise<OrgRecord | undefined>;
-  recordAudit(input: AuditInput): Promise<AuditLogRecord>;
-}
-
-interface RegisterRepoInput {
-  orgId?: string;
-  name: string;
-  provider?: RepoProvider;
-  remoteUrl?: string;
-}
-
-export interface ApiKeyAuth {
-  orgId: string;
-  apiKeyId: string;
-}
+import {
+  createApiToken,
+  createId,
+  hashToken,
+  objectRecord,
+  previewToken,
+  publicApiKey,
+  stringField,
+  toApiKeyRecord,
+  toAuditLogRecord,
+  toIssueRecordFromDb,
+  toOrgRecord,
+  toRepoRecord,
+  toScanRecord
+} from "./store-helpers";
 
 const DEFAULT_ORG: OrgRecord = {
   id: "org_demo",
@@ -162,7 +50,7 @@ const DEFAULT_ORG: OrgRecord = {
 
 const globalStore = globalThis as typeof globalThis & {
   __agentguardStore?: StoreState;
-  __agentguardAdapter?: Promise<StoreAdapter>;
+  __agentguardAdapter?: Promise<StoreAdapter> | undefined;
 };
 
 export function defaultOrgId(): string {
@@ -237,12 +125,41 @@ export async function recordAudit(input: AuditInput): Promise<AuditLogRecord> {
 }
 
 export function apiKeyRequired(): boolean {
-  return process.env["AGENTGUARD_REQUIRE_API_KEY"] === "true";
+  return process.env["AGENTGUARD_REQUIRE_API_KEY"] !== "false";
+}
+
+export async function getRepoOrgId(repoId: string): Promise<string | undefined> {
+  return (await adapter()).getRepoOrgId(repoId);
+}
+
+export async function getIssueOrgId(issueId: string): Promise<string | undefined> {
+  return (await adapter()).getIssueOrgId(issueId);
+}
+
+export async function listRepos(orgId: string): Promise<RepoRecord[]> {
+  return (await adapter()).listRepos(orgId);
+}
+
+export async function deleteApiKey(orgId: string, keyId: string): Promise<boolean> {
+  return (await adapter()).deleteApiKey(orgId, keyId);
+}
+
+export async function getOrgIssues(orgId: string): Promise<IssueRecord[]> {
+  return (await adapter()).getOrgIssues(orgId);
 }
 
 function adapter(): Promise<StoreAdapter> {
-  globalStore.__agentguardAdapter ??= createAdapter();
-  return globalStore.__agentguardAdapter;
+  const existing = globalStore.__agentguardAdapter;
+  if (existing) return existing;
+
+  const fresh = createAdapter();
+  globalStore.__agentguardAdapter = fresh;
+
+  fresh.catch(() => {
+    globalStore.__agentguardAdapter = undefined;
+  });
+
+  return fresh;
 }
 
 async function createAdapter(): Promise<StoreAdapter> {
@@ -253,9 +170,7 @@ async function createAdapter(): Promise<StoreAdapter> {
       return new PrismaStoreAdapter(prisma);
     }
 
-    console.warn(
-      "AgentGuard dashboard could not load @prisma/client; falling back to the in-memory development store."
-    );
+    logger.warn("Prisma client unavailable, using in-memory store");
   }
 
   globalStore.__agentguardStore ??= seedState();
@@ -489,6 +404,50 @@ class MemoryStoreAdapter implements StoreAdapter {
     return Promise.resolve(entry);
   }
 
+  getRepoOrgId(repoId: string): Promise<string | undefined> {
+    const repo = this.current.repos.find((entry) => entry.id === repoId);
+    return Promise.resolve(repo?.orgId);
+  }
+
+  getIssueOrgId(issueId: string): Promise<string | undefined> {
+    const issue = this.current.issues.find((entry) => entry.id === issueId);
+    if (!issue) {
+      return Promise.resolve(undefined);
+    }
+    return Promise.resolve(issueOrgId(this.current, issue));
+  }
+
+  listRepos(orgId: string): Promise<RepoRecord[]> {
+    return Promise.resolve(this.current.repos.filter((repo) => repo.orgId === orgId));
+  }
+
+  deleteApiKey(orgId: string, keyId: string): Promise<boolean> {
+    const index = this.current.apiKeys.findIndex(
+      (key) => key.orgId === orgId && key.id === keyId
+    );
+
+    if (index === -1) {
+      return Promise.resolve(false);
+    }
+
+    this.current.apiKeys.splice(index, 1);
+    return Promise.resolve(true);
+  }
+
+  getOrgIssues(orgId: string): Promise<IssueRecord[]> {
+    const orgRepoIds = new Set(
+      this.current.repos.filter((repo) => repo.orgId === orgId).map((repo) => repo.id)
+    );
+    const orgScanIds = new Set(
+      this.current.scans
+        .filter((scan) => orgRepoIds.has(scan.repoId))
+        .map((scan) => scan.id)
+    );
+    return Promise.resolve(
+      this.current.issues.filter((issue) => orgScanIds.has(issue.scanId))
+    );
+  }
+
   private org(orgId: string): OrgRecord | undefined {
     return this.current.orgs.find((org) => org.id === orgId);
   }
@@ -504,23 +463,31 @@ class PrismaStoreAdapter implements StoreAdapter {
       return undefined;
     }
 
-    const repos = (await this.client.repo.findMany({
-      where: { orgId }
-    })).map(toRepoRecord);
+    const repos = (
+      await this.client.repo.findMany({
+        where: { orgId }
+      })
+    ).map(toRepoRecord);
     const repoIds = repos.map((repo) => repo.id);
-    const scans = (await this.client.scan.findMany({
-      where: { repoId: { in: repoIds } }
-    })).map(toScanRecord);
+    const scans = (
+      await this.client.scan.findMany({
+        where: { repoId: { in: repoIds } }
+      })
+    ).map(toScanRecord);
     const scanIds = scans.map((scan) => scan.id);
-    const issues = (await this.client.issue.findMany({
-      where: { scanId: { in: scanIds } }
-    })).map(toIssueRecordFromDb);
+    const issues = (
+      await this.client.issue.findMany({
+        where: { scanId: { in: scanIds } }
+      })
+    ).map(toIssueRecordFromDb);
     const apiKeys = await this.listApiKeys(orgId);
-    const auditLog = (await this.client.auditLog.findMany({
-      where: { orgId },
-      orderBy: { createdAt: "desc" },
-      take: 25
-    })).map(toAuditLogRecord);
+    const auditLog = (
+      await this.client.auditLog.findMany({
+        where: { orgId },
+        orderBy: { createdAt: "desc" },
+        take: 25
+      })
+    ).map(toAuditLogRecord);
 
     return dashboardData(
       { orgs: [org], repos, scans, issues, apiKeys: [], auditLog },
@@ -533,14 +500,6 @@ class PrismaStoreAdapter implements StoreAdapter {
     const orgId = input.orgId ?? DEFAULT_ORG.id;
     await this.ensureOrg(orgId, true);
 
-    const existing = await this.client.repo.findFirst({
-      where: { orgId, name: input.name }
-    });
-
-    if (existing) {
-      return toRepoRecord(existing);
-    }
-
     const data: Record<string, unknown> = {
       orgId,
       name: input.name,
@@ -551,7 +510,18 @@ class PrismaStoreAdapter implements StoreAdapter {
       data["remoteUrl"] = input.remoteUrl;
     }
 
-    return toRepoRecord(await this.client.repo.create({ data }));
+    try {
+      return toRepoRecord(await this.client.repo.create({ data }));
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === "P2002") {
+        const existing = await this.client.repo.findFirst({
+          where: { orgId, name: input.name }
+        });
+        if (existing) return toRepoRecord(existing);
+      }
+      throw error;
+    }
   }
 
   async createScan(upload: ScanUpload): Promise<{
@@ -587,15 +557,12 @@ class PrismaStoreAdapter implements StoreAdapter {
     }
 
     const scan = toScanRecord(await this.client.scan.create({ data: scanData }));
-    const issues: IssueRecord[] = [];
 
-    for (const issue of upload.issues) {
-      issues.push(
-        toIssueRecordFromDb(
-          await this.client.issue.create({ data: issueCreateData(scan.id, issue) })
-        )
-      );
-    }
+    const issueData = upload.issues.map((issue) => issueCreateData(scan.id, issue));
+    const createdIssues = await Promise.all(
+      issueData.map((data) => this.client.issue.create({ data }))
+    );
+    const issues: IssueRecord[] = createdIssues.map(toIssueRecordFromDb);
 
     await this.client.repo.update({
       where: { id: repo.id },
@@ -618,10 +585,12 @@ class PrismaStoreAdapter implements StoreAdapter {
   }
 
   async getRepoScans(repoId: string): Promise<ScanRecord[]> {
-    return (await this.client.scan.findMany({
-      where: { repoId },
-      orderBy: { startedAt: "desc" }
-    })).map(toScanRecord);
+    return (
+      await this.client.scan.findMany({
+        where: { repoId },
+        orderBy: { startedAt: "desc" }
+      })
+    ).map(toScanRecord);
   }
 
   async getRepoHealth(repoId: string): Promise<{
@@ -629,10 +598,12 @@ class PrismaStoreAdapter implements StoreAdapter {
     trend: number[];
     openIssues: number;
   }> {
-    const scans = (await this.client.scan.findMany({
-      where: { repoId },
-      orderBy: { startedAt: "asc" }
-    })).map(toScanRecord);
+    const scans = (
+      await this.client.scan.findMany({
+        where: { repoId },
+        orderBy: { startedAt: "asc" }
+      })
+    ).map(toScanRecord);
     const latest = scans[scans.length - 1];
 
     if (!latest) {
@@ -702,10 +673,12 @@ class PrismaStoreAdapter implements StoreAdapter {
   }
 
   async listApiKeys(orgId: string): Promise<ApiKeyRecord[]> {
-    return (await this.client.apiKey.findMany({
-      where: { orgId },
-      orderBy: { createdAt: "desc" }
-    })).map(toApiKeyRecord);
+    return (
+      await this.client.apiKey.findMany({
+        where: { orgId },
+        orderBy: { createdAt: "desc" }
+      })
+    ).map(toApiKeyRecord);
   }
 
   async authenticateApiKey(token: string): Promise<ApiKeyAuth | undefined> {
@@ -785,6 +758,44 @@ class PrismaStoreAdapter implements StoreAdapter {
     return toAuditLogRecord(await this.client.auditLog.create({ data }));
   }
 
+  async getRepoOrgId(repoId: string): Promise<string | undefined> {
+    const repo = await this.client.repo.findUnique({ where: { id: repoId } });
+    return repo ? stringField(repo, "orgId") : undefined;
+  }
+
+  async getIssueOrgId(issueId: string): Promise<string | undefined> {
+    const issue = await this.client.issue.findUnique({ where: { id: issueId } });
+    if (!issue) {
+      return undefined;
+    }
+    return this.orgIdForIssue(toIssueRecordFromDb(issue));
+  }
+
+  async listRepos(orgId: string): Promise<RepoRecord[]> {
+    return (await this.client.repo.findMany({ where: { orgId } })).map(toRepoRecord);
+  }
+
+  async deleteApiKey(orgId: string, keyId: string): Promise<boolean> {
+    const result = await this.client.apiKey.deleteMany({
+      where: { id: keyId, orgId }
+    });
+    return result.count > 0;
+  }
+
+  async getOrgIssues(orgId: string): Promise<IssueRecord[]> {
+    const repos = await this.client.repo.findMany({ where: { orgId } });
+    const repoIds = repos.map((repo) => repo.id);
+    const scans = await this.client.scan.findMany({
+      where: { repoId: { in: repoIds } }
+    });
+    const scanIds = scans.map((scan) => scan.id);
+    return (
+      await this.client.issue.findMany({
+        where: { scanId: { in: scanIds } }
+      })
+    ).map(toIssueRecordFromDb);
+  }
+
   private async ensureOrg(
     orgId: string,
     createWhenMissing: boolean
@@ -824,9 +835,7 @@ class PrismaStoreAdapter implements StoreAdapter {
 function dashboardData(
   current: StoreState,
   org: OrgRecord,
-  apiKeys = current.apiKeys
-    .filter((key) => key.orgId === org.id)
-    .map(publicApiKey)
+  apiKeys = current.apiKeys.filter((key) => key.orgId === org.id).map(publicApiKey)
 ): DashboardData {
   const latestScanIds = new Set(
     current.repos
@@ -892,7 +901,10 @@ function latestScanForRepo(
   return scans[scans.length - 1];
 }
 
-function repoHealth(current: StoreState, repoId: string): {
+function repoHealth(
+  current: StoreState,
+  repoId: string
+): {
   score: number;
   trend: number[];
   openIssues: number;
@@ -992,10 +1004,7 @@ function ensureOrg(current: StoreState, orgId: string): OrgRecord {
   return org;
 }
 
-function issueOrgId(
-  current: StoreState,
-  issue: IssueRecord
-): string | undefined {
+function issueOrgId(current: StoreState, issue: IssueRecord): string | undefined {
   const scan = current.scans.find((entry) => entry.id === issue.scanId);
   const repo = scan
     ? current.repos.find((entry) => entry.id === scan.repoId)
@@ -1003,53 +1012,13 @@ function issueOrgId(
   return repo?.orgId;
 }
 
-function createId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random()
-    .toString(36)
-    .slice(2, 8)}`;
-}
-
-function createApiToken(): string {
-  return `ag_${randomBytes(32).toString("base64url")}`;
-}
-
-function hashToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-function previewToken(token: string): string {
-  return `${token.slice(0, 8)}...${token.slice(-4)}`;
-}
-
-function publicApiKey(key: StoredApiKeyRecord): ApiKeyRecord {
-  const record: ApiKeyRecord = {
-    id: key.id,
-    orgId: key.orgId,
-    keyPreview: key.keyPreview,
-    createdAt: key.createdAt
-  };
-
-  if (key.name) {
-    record.name = key.name;
-  }
-
-  if (key.lastUsedAt) {
-    record.lastUsedAt = key.lastUsedAt;
-  }
-
-  return record;
-}
-
-function severityRank(severity: ScanIssue["severity"]): number {
-  const ranks: Record<ScanIssue["severity"], number> = {
-    info: 0,
-    low: 1,
-    medium: 2,
-    high: 3,
-    critical: 4
-  };
-
-  return ranks[severity];
+interface PrismaModel {
+  findUnique(args: unknown): Promise<Record<string, unknown> | null>;
+  findFirst(args: unknown): Promise<Record<string, unknown> | null>;
+  findMany(args?: unknown): Promise<Record<string, unknown>[]>;
+  create(args: unknown): Promise<Record<string, unknown>>;
+  update(args: unknown): Promise<Record<string, unknown>>;
+  deleteMany(args: unknown): Promise<{ count: number }>;
 }
 
 interface PrismaClientLike {
@@ -1059,14 +1028,8 @@ interface PrismaClientLike {
   issue: PrismaModel;
   apiKey: PrismaModel;
   auditLog: PrismaModel;
-}
-
-interface PrismaModel {
-  findUnique(args: unknown): Promise<unknown>;
-  findFirst(args: unknown): Promise<unknown>;
-  findMany(args?: unknown): Promise<unknown[]>;
-  create(args: unknown): Promise<unknown>;
-  update(args: unknown): Promise<unknown>;
+  $queryRaw(query: unknown): Promise<unknown>;
+  $disconnect(): Promise<void>;
 }
 
 interface PrismaClientModule {
@@ -1091,216 +1054,4 @@ async function loadPrismaClient(): Promise<PrismaClientLike | undefined> {
 function isPrismaClientModule(value: unknown): value is PrismaClientModule {
   const record = objectRecord(value);
   return Boolean(record && typeof record["PrismaClient"] === "function");
-}
-
-function toOrgRecord(value: unknown): OrgRecord {
-  const record = requiredRecord(value);
-  const org: OrgRecord = {
-    id: requiredString(record, "id"),
-    name: requiredString(record, "name"),
-    plan: planValue(record["plan"])
-  };
-  const stripeCustomerId = optionalString(record["stripeCustomerId"]);
-
-  if (stripeCustomerId) {
-    org.stripeCustomerId = stripeCustomerId;
-  }
-
-  return org;
-}
-
-function toRepoRecord(value: unknown): RepoRecord {
-  const record = requiredRecord(value);
-  const repo: RepoRecord = {
-    id: requiredString(record, "id"),
-    orgId: requiredString(record, "orgId"),
-    name: requiredString(record, "name"),
-    provider: providerValue(record["provider"])
-  };
-  const remoteUrl = optionalString(record["remoteUrl"]);
-  const lastScanAt = dateString(record["lastScanAt"]);
-
-  if (remoteUrl) {
-    repo.remoteUrl = remoteUrl;
-  }
-
-  if (lastScanAt) {
-    repo.lastScanAt = lastScanAt;
-  }
-
-  return repo;
-}
-
-function toScanRecord(value: unknown): ScanRecord {
-  const record = requiredRecord(value);
-  const scan: ScanRecord = {
-    id: requiredString(record, "id"),
-    repoId: requiredString(record, "repoId"),
-    source: sourceValue(record["source"]),
-    startedAt: dateString(record["startedAt"]) ?? new Date().toISOString(),
-    finishedAt: dateString(record["finishedAt"]) ?? new Date().toISOString(),
-    healthScore: numberField(record, "healthScore", 100)
-  };
-  const triggeredBy = optionalString(record["triggeredBy"]);
-
-  if (triggeredBy) {
-    scan.triggeredBy = triggeredBy;
-  }
-
-  return scan;
-}
-
-function toIssueRecordFromDb(value: unknown): IssueRecord {
-  const record = requiredRecord(value);
-  const issue: IssueRecord = {
-    id: requiredString(record, "id"),
-    scanId: requiredString(record, "scanId"),
-    detectorCode: requiredString(record, "detectorCode"),
-    code: requiredString(record, "code"),
-    severity: severityValue(record["severity"]),
-    message: requiredString(record, "message"),
-    status: statusValue(record["status"])
-  };
-  const filePath = optionalString(record["filePath"]);
-  const recommendation = optionalString(record["recommendation"]);
-
-  if (filePath) {
-    issue.filePath = filePath;
-  }
-
-  if (recommendation) {
-    issue.recommendation = recommendation;
-  }
-
-  return issue;
-}
-
-function toApiKeyRecord(value: unknown): ApiKeyRecord {
-  const record = requiredRecord(value);
-  const apiKey: ApiKeyRecord = {
-    id: requiredString(record, "id"),
-    orgId: requiredString(record, "orgId"),
-    keyPreview: optionalString(record["keyPreview"]) ?? "ag_...****",
-    createdAt: dateString(record["createdAt"]) ?? new Date().toISOString()
-  };
-  const name = optionalString(record["name"]);
-  const lastUsedAt = dateString(record["lastUsedAt"]);
-
-  if (name) {
-    apiKey.name = name;
-  }
-
-  if (lastUsedAt) {
-    apiKey.lastUsedAt = lastUsedAt;
-  }
-
-  return apiKey;
-}
-
-function toAuditLogRecord(value: unknown): AuditLogRecord {
-  const record = requiredRecord(value);
-  const audit: AuditLogRecord = {
-    id: requiredString(record, "id"),
-    orgId: requiredString(record, "orgId"),
-    action: requiredString(record, "action"),
-    createdAt: dateString(record["createdAt"]) ?? new Date().toISOString()
-  };
-  const actor = optionalString(record["actor"]);
-  const target = optionalString(record["target"]);
-
-  if (actor) {
-    audit.actor = actor;
-  }
-
-  if (target) {
-    audit.target = target;
-  }
-
-  return audit;
-}
-
-function objectRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function requiredRecord(value: unknown): Record<string, unknown> {
-  const record = objectRecord(value);
-
-  if (!record) {
-    throw new Error("Expected database record object.");
-  }
-
-  return record;
-}
-
-function requiredString(record: Record<string, unknown>, key: string): string {
-  const value = record[key];
-
-  if (typeof value !== "string") {
-    throw new Error(`Expected ${key} to be a string.`);
-  }
-
-  return value;
-}
-
-function stringField(record: unknown, key: string): string | undefined {
-  const value = objectRecord(record)?.[key];
-  return optionalString(value);
-}
-
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function numberField(
-  record: Record<string, unknown>,
-  key: string,
-  fallback: number
-): number {
-  const value = record[key];
-  return typeof value === "number" ? value : fallback;
-}
-
-function dateString(value: unknown): string | undefined {
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-
-  return optionalString(value);
-}
-
-function planValue(value: unknown): Plan {
-  return value === "pro" || value === "team" || value === "enterprise"
-    ? value
-    : "free";
-}
-
-function providerValue(value: unknown): RepoProvider {
-  return value === "github" || value === "gitlab" || value === "manual"
-    ? value
-    : "manual";
-}
-
-function sourceValue(value: unknown): ScanSource {
-  return value === "ci" || value === "daemon" || value === "ide" || value === "cli"
-    ? value
-    : "cli";
-}
-
-function statusValue(value: unknown): IssueStatus {
-  return value === "fixed" || value === "ignored" || value === "open"
-    ? value
-    : "open";
-}
-
-function severityValue(value: unknown): ScanIssue["severity"] {
-  return value === "critical" ||
-    value === "high" ||
-    value === "medium" ||
-    value === "low" ||
-    value === "info"
-    ? value
-    : "info";
 }

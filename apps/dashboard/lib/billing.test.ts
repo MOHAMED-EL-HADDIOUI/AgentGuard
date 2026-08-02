@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createCheckoutSession, handleStripeWebhook } from "./billing";
@@ -26,25 +27,39 @@ describe("billing", () => {
     expect(result.seats).toBe(2);
   });
 
-  it("records supported Stripe webhook events", async () => {
-    process.env["AGENTGUARD_USE_PRISMA"] = "false";
+  it("rejects webhooks when STRIPE_WEBHOOK_SECRET is not configured", async () => {
     delete process.env["STRIPE_WEBHOOK_SECRET"];
 
-    const result = await handleStripeWebhook(
-      JSON.stringify({
-        type: "checkout.session.completed",
-        data: {
-          object: {
-            customer: "cus_test",
-            metadata: {
-              orgId: "org_demo",
-              plan: "team"
-            }
+    await expect(
+      handleStripeWebhook(JSON.stringify({ type: "test" }), null)
+    ).rejects.toThrow("STRIPE_WEBHOOK_SECRET is not configured");
+  });
+
+  it("records supported Stripe webhook events", async () => {
+    process.env["AGENTGUARD_USE_PRISMA"] = "false";
+    const secret = "whsec_test_secret";
+    process.env["STRIPE_WEBHOOK_SECRET"] = secret;
+
+    const payload = JSON.stringify({
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          customer: "cus_test",
+          metadata: {
+            orgId: "org_demo",
+            plan: "team"
           }
         }
-      }),
-      null
-    );
+      }
+    });
+
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac("sha256", secret)
+      .update(`${timestamp}.${payload}`)
+      .digest("hex");
+    const header = `t=${timestamp},v1=${signature}`;
+
+    const result = await handleStripeWebhook(payload, header);
 
     expect(result.received).toBe(true);
     expect(result.type).toBe("checkout.session.completed");

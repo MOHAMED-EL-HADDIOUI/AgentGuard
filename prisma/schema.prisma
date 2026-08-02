@@ -105,6 +105,7 @@ model Repo {
   scans      Scan[]
 
   @@unique([orgId, name])
+  @@index([lastScanAt])
   @@map("repos")
 }
 
@@ -124,16 +125,17 @@ model Scan {
 }
 
 model Issue {
-  id           String        @id @default(cuid())
-  scanId       String        @map("scan_id")
-  detectorCode String        @map("detector_code")
-  code         String
-  severity     IssueSeverity
-  filePath     String?       @map("file_path")
-  message      String
-  status       IssueStatus   @default(open)
-  scan         Scan          @relation(fields: [scanId], references: [id], onDelete: Cascade)
-  fixes        FixApplied[]
+  id             String        @id @default(cuid())
+  scanId         String        @map("scan_id")
+  detectorCode   String        @map("detector_code")
+  code           String
+  severity       IssueSeverity
+  filePath       String?       @map("file_path")
+  message        String
+  recommendation String?
+  status         IssueStatus   @default(open)
+  scan           Scan          @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  fixes          FixApplied[]
 
   @@index([scanId, status])
   @@map("issues")
@@ -147,6 +149,7 @@ model FixApplied {
   method    FixMethod @default(manual)
   issue     Issue     @relation(fields: [issueId], references: [id], onDelete: Cascade)
 
+  @@index([issueId])
   @@map("fixes_applied")
 }
 

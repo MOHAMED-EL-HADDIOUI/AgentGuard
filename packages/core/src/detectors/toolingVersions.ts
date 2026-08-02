@@ -1,5 +1,7 @@
 import { promises as fs } from "node:fs";
 
+import semver from "semver";
+
 import { createIssue } from "../issue.js";
 import type { Detector, FileEntry, ScanIssue } from "../types.js";
 import { getEntry, readTextFile } from "../utils.js";
@@ -75,7 +77,7 @@ async function packageEngineIssues(
   const nodeRange = packageData.engines?.node;
   const pnpmRange = packageData.engines?.pnpm;
 
-  if (nodeRange && !satisfiesSimpleRange(process.versions.node, nodeRange)) {
+  if (nodeRange && !semver.satisfies(process.versions.node, nodeRange)) {
     issues.push(
       createIssue({
         code: "TOOLING_NODE_VERSION_MISMATCH",
@@ -95,7 +97,7 @@ async function packageEngineIssues(
 
   const pnpmVersion = currentPnpmVersion();
 
-  if (pnpmRange && pnpmVersion && !satisfiesSimpleRange(pnpmVersion, pnpmRange)) {
+  if (pnpmRange && pnpmVersion && !semver.satisfies(pnpmVersion, pnpmRange)) {
     issues.push(
       createIssue({
         code: "TOOLING_PNPM_VERSION_MISMATCH",
@@ -200,67 +202,6 @@ function currentPnpmVersion(): string | undefined {
   const userAgent = process.env["npm_config_user_agent"];
   const match = userAgent?.match(/pnpm\/([0-9.]+)/);
   return match?.[1];
-}
-
-function satisfiesSimpleRange(current: string, range: string): boolean {
-  const trimmed = range.trim();
-
-  if (!trimmed || trimmed === "*") {
-    return true;
-  }
-
-  const comparators = trimmed.split(/\s+/).filter(Boolean);
-  return comparators.every((comparator) => satisfiesComparator(current, comparator));
-}
-
-function satisfiesComparator(current: string, comparator: string): boolean {
-  const match = comparator.match(/^(>=|>|<=|<|\^|~|=)?\s*v?(\d+(?:\.\d+){0,2})/);
-
-  if (!match?.[2]) {
-    return true;
-  }
-
-  const operator = match[1] ?? "=";
-  const comparison = compareVersions(current, match[2]);
-
-  if (operator === ">=" || operator === "^" || operator === "~") {
-    return comparison >= 0;
-  }
-
-  if (operator === ">") {
-    return comparison > 0;
-  }
-
-  if (operator === "<=") {
-    return comparison <= 0;
-  }
-
-  if (operator === "<") {
-    return comparison < 0;
-  }
-
-  return comparison === 0;
-}
-
-function compareVersions(left: string, right: string): number {
-  const leftParts = parseVersion(left);
-  const rightParts = parseVersion(right);
-
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (leftParts[index] ?? 0) - (rightParts[index] ?? 0);
-
-    if (difference !== 0) {
-      return difference;
-    }
-  }
-
-  return 0;
-}
-
-function parseVersion(version: string): number[] {
-  return normalizeVersion(version)
-    .split(".")
-    .map((part) => Number.parseInt(part, 10) || 0);
 }
 
 function normalizeVersion(version: string): string {

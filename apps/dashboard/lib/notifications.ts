@@ -42,6 +42,60 @@ export async function sendTestNotification(
   return sendEmailNotification(input);
 }
 
+function isPrivateUrl(urlString: string): boolean {
+  try {
+    const url = new URL(urlString);
+    let hostname = url.hostname.toLowerCase();
+
+    if (
+      hostname.startsWith("::ffff:") &&
+      /^\d+\.\d+\.\d+\.\d+$/.test(hostname.slice(7))
+    ) {
+      hostname = hostname.slice(7);
+    }
+
+    if (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1" ||
+      hostname === "0.0.0.0"
+    ) {
+      return true;
+    }
+
+    if (
+      hostname.startsWith("10.") ||
+      hostname.startsWith("192.168.") ||
+      hostname.startsWith("172.")
+    ) {
+      const secondOctet = Number.parseInt(hostname.split(".")[1] ?? "", 10);
+      if (hostname.startsWith("172.") && secondOctet >= 16 && secondOctet <= 31) {
+        return true;
+      }
+      if (hostname.startsWith("10.") || hostname.startsWith("192.168.")) {
+        return true;
+      }
+    }
+
+    if (
+      hostname.startsWith("fc00:") ||
+      hostname.startsWith("fd00:") ||
+      hostname.startsWith("fe80:") ||
+      hostname === "::"
+    ) {
+      return true;
+    }
+
+    if (hostname === "169.254.169.254" || hostname.endsWith(".internal")) {
+      return true;
+    }
+
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 async function sendWebhookNotification(input: {
   channel: "slack" | "discord";
   target?: string;
@@ -51,10 +105,18 @@ async function sendWebhookNotification(input: {
     return localResult(input.channel, "No webhook URL is configured.");
   }
 
+  if (isPrivateUrl(input.target)) {
+    return localResult(
+      input.channel,
+      "Webhook target URL points to a private network address."
+    );
+  }
+
   const response = await fetch(input.target, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(input.body)
+    body: JSON.stringify(input.body),
+    signal: AbortSignal.timeout(15_000)
   });
 
   return {
@@ -90,7 +152,8 @@ async function sendEmailNotification(
       to,
       subject: input.subject ?? "AgentGuard notification test",
       text: input.message ?? DEFAULT_MESSAGE
-    })
+    }),
+    signal: AbortSignal.timeout(15_000)
   });
 
   return {

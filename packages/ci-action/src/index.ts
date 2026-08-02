@@ -1,7 +1,12 @@
 import { appendFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { runScan, type ScanResult, type Severity } from "@agentguard/core";
+import {
+  hasBlockingIssue,
+  runScan,
+  type ScanResult,
+  type Severity
+} from "@agentguard/core";
 
 export function runCiScan(workingDirectory = process.cwd()): Promise<ScanResult> {
   return runScan({ root: resolve(workingDirectory) });
@@ -49,7 +54,11 @@ if (process.env["GITHUB_ACTIONS"] === "true") {
   const apiUrl = input("api-url");
   const apiKey = input("api-key");
   const mode = input("mode") ?? "warning";
-  const failOn = (input("fail-on") ?? "critical") as Severity;
+  const failOnInput = input("fail-on") ?? "critical";
+  const validSeverities: Severity[] = ["info", "low", "medium", "high", "critical"];
+  const failOn = validSeverities.includes(failOnInput as Severity)
+    ? (failOnInput as Severity)
+    : "critical";
   const report = formatMarkdownReport(result);
 
   console.log(`AgentGuard health score: ${result.healthScore}`);
@@ -115,7 +124,10 @@ async function upsertPullRequestComment(
     "content-type": "application/json",
     "x-github-api-version": "2022-11-28"
   };
-  const existingResponse = await fetch(`${commentsUrl}?per_page=100`, { headers });
+  const existingResponse = await fetch(`${commentsUrl}?per_page=100`, {
+    headers,
+    signal: AbortSignal.timeout(15_000)
+  });
 
   if (!existingResponse.ok) {
     throw new Error(`Failed to list PR comments with HTTP ${existingResponse.status}.`);
@@ -131,7 +143,8 @@ async function upsertPullRequestComment(
     {
       method: existing ? "PATCH" : "POST",
       headers,
-      body: JSON.stringify({ body })
+      body: JSON.stringify({ body }),
+      signal: AbortSignal.timeout(15_000)
     }
   );
 
@@ -151,27 +164,11 @@ async function uploadScanResult(
       "content-type": "application/json",
       ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {})
     },
-    body: JSON.stringify(result)
+    body: JSON.stringify(result),
+    signal: AbortSignal.timeout(15_000)
   });
 
   if (!response.ok) {
     throw new Error(`AgentGuard scan upload failed with HTTP ${response.status}.`);
   }
-}
-
-function hasBlockingIssue(result: ScanResult, failOn: Severity): boolean {
-  const minimum = severityRank(failOn);
-  return result.issues.some((issue) => severityRank(issue.severity) >= minimum);
-}
-
-function severityRank(severity: Severity): number {
-  const ranks: Record<Severity, number> = {
-    info: 0,
-    low: 1,
-    medium: 2,
-    high: 3,
-    critical: 4
-  };
-
-  return ranks[severity] ?? ranks.critical;
 }
