@@ -4,8 +4,9 @@ The dashboard exposes the API surface from the build brief. It uses the
 in-memory development store by default and switches to Prisma/PostgreSQL when
 `DATABASE_URL` and a generated `@prisma/client` are available.
 
-Set `AGENTGUARD_REQUIRE_API_KEY=true` to require Bearer tokens for scan and repo
-write routes.
+Bearer tokens are required for scan and repo write routes by default. Set
+`AGENTGUARD_REQUIRE_API_KEY=false` to allow keyless writes scoped to the default
+org (`org_demo`) for local development.
 
 ## Scan Upload
 

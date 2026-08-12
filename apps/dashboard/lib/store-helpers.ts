@@ -5,15 +5,19 @@ import type { ScanIssue } from "@agentguard/core";
 import type {
   ApiKeyRecord,
   AuditLogRecord,
+  AuthProvider,
   IssueRecord,
   IssueStatus,
+  OrgMemberRecord,
   OrgRecord,
+  OrgRole,
   Plan,
   RepoProvider,
   RepoRecord,
   ScanRecord,
   ScanSource,
-  StoredApiKeyRecord
+  StoredApiKeyRecord,
+  UserRecord
 } from "./store-types";
 
 export function createId(prefix: string): string {
@@ -117,6 +121,14 @@ export function sourceValue(value: unknown): ScanSource {
   return value === "ci" || value === "daemon" || value === "ide" || value === "cli"
     ? value
     : "cli";
+}
+
+export function authProviderValue(value: unknown): AuthProvider {
+  return value === "github" || value === "gitlab" ? value : "github";
+}
+
+export function roleValue(value: unknown): OrgRole {
+  return value === "member" || value === "viewer" ? value : "admin";
 }
 
 export function statusValue(value: unknown): IssueStatus {
@@ -235,6 +247,38 @@ export function toApiKeyRecord(value: unknown): ApiKeyRecord {
   }
 
   return apiKey;
+}
+
+export function toUserRecord(value: unknown): UserRecord {
+  const record = requiredRecord(value);
+  const user: UserRecord = {
+    id: requiredString(record, "id"),
+    provider: authProviderValue(record["provider"]),
+    providerId: requiredString(record, "providerId"),
+    email: requiredString(record, "email"),
+    createdAt: dateString(record["createdAt"]) ?? new Date().toISOString()
+  };
+  const name = optionalString(record["name"]);
+  const avatarUrl = optionalString(record["avatarUrl"]);
+
+  if (name) {
+    user.name = name;
+  }
+
+  if (avatarUrl) {
+    user.avatarUrl = avatarUrl;
+  }
+
+  return user;
+}
+
+export function toOrgMemberRecord(value: unknown): OrgMemberRecord {
+  const record = requiredRecord(value);
+  return {
+    orgId: requiredString(record, "orgId"),
+    userId: requiredString(record, "userId"),
+    role: roleValue(record["role"])
+  };
 }
 
 export function toAuditLogRecord(value: unknown): AuditLogRecord {

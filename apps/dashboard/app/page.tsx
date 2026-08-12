@@ -1,3 +1,4 @@
+import { getSession } from "../lib/auth";
 import { getDashboardData } from "../lib/store";
 
 import { DashboardHeader } from "./_components/dashboard-header";
@@ -9,7 +10,8 @@ import { CleanestRepos } from "./_components/cleanest-repos";
 import { IntegrationsPanels } from "./_components/integrations-panels";
 
 export default async function Home(): Promise<React.ReactElement> {
-  const data = await getDashboardData();
+  const session = await getSession();
+  const data = await getDashboardData(session?.orgId);
 
   if (!data) {
     return (
@@ -74,7 +76,7 @@ export default async function Home(): Promise<React.ReactElement> {
 
   return (
     <div className="min-h-screen bg-[#f6f7f9] text-slate-950 dark:bg-slate-950 dark:text-slate-100">
-      <DashboardHeader plan={data.org.plan} />
+      <DashboardHeader plan={data.org.plan} session={session} />
 
       <section className="mx-auto grid max-w-7xl gap-4 px-6 py-6 md:grid-cols-4">
         <MetricCard

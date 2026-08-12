@@ -9,17 +9,21 @@
     "dev": "next dev",
     "lint": "eslint .",
     "prisma:generate": "prisma generate --schema ../../prisma/schema.prisma",
+    "prisma:migrate": "prisma migrate deploy --schema ../../prisma/schema.prisma",
     "test": "vitest run --passWithNoTests",
+    "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@agentguard/core": "workspace:*",
     "@prisma/client": "^5.22.0",
+    "jose": "^6.2.8",
     "next": "^16.2.9",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.55.0",
     "@tailwindcss/postcss": "^4.3.1",
     "postcss": "^8.5.16",
     "prisma": "^5.22.0",

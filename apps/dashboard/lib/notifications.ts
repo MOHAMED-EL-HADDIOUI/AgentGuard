@@ -133,11 +133,28 @@ async function sendWebhookNotification(input: {
 async function sendEmailNotification(
   input: NotificationInput
 ): Promise<NotificationResult> {
-  const apiKey = process.env["RESEND_API_KEY"];
   const to = input.target ?? process.env["AGENTGUARD_TEST_EMAIL"];
+
+  if (!to) {
+    return localResult("email", "Set RESEND_API_KEY and a target email.");
+  }
+
+  return sendEmailMessage({
+    to,
+    subject: input.subject ?? "AgentGuard notification test",
+    text: input.message ?? DEFAULT_MESSAGE
+  });
+}
+
+export async function sendEmailMessage(input: {
+  to: string;
+  subject: string;
+  text: string;
+}): Promise<EmailResult> {
+  const apiKey = process.env["RESEND_API_KEY"];
   const from = process.env["RESEND_FROM_EMAIL"] ?? "AgentGuard <alerts@agentguard.dev>";
 
-  if (!apiKey || !to) {
+  if (!apiKey) {
     return localResult("email", "Set RESEND_API_KEY and a target email.");
   }
 
@@ -149,9 +166,9 @@ async function sendEmailNotification(
     },
     body: JSON.stringify({
       from,
-      to,
-      subject: input.subject ?? "AgentGuard notification test",
-      text: input.message ?? DEFAULT_MESSAGE
+      to: input.to,
+      subject: input.subject,
+      text: input.text
     }),
     signal: AbortSignal.timeout(15_000)
   });
@@ -159,7 +176,7 @@ async function sendEmailNotification(
   return {
     delivered: response.ok,
     channel: "email",
-    target: redactEmail(to),
+    target: redactEmail(input.to),
     provider: "resend",
     message: response.ok
       ? "Notification delivered."
@@ -167,7 +184,19 @@ async function sendEmailNotification(
   };
 }
 
-function localResult(
+export type EmailResult = Omit<NotificationResult, "provider"> & {
+  provider: "resend" | "local";
+};
+
+export function localResult(
+  channel: "email",
+  message: string
+): EmailResult;
+export function localResult(
+  channel: NotificationChannel,
+  message: string
+): NotificationResult;
+export function localResult(
   channel: NotificationChannel,
   message: string
 ): NotificationResult {

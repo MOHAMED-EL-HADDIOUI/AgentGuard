@@ -6,8 +6,12 @@ const workspaceRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  allowedDevOrigins: ["127.0.0.1"],
   turbopack: {
-    root: workspaceRoot
+    root: workspaceRoot,
+    resolveAlias: {
+      "@agentguard/core": "../../packages/core/dist/index.js"
+    }
   },
   headers: async () => [
     {

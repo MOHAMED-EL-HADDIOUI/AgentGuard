@@ -21,6 +21,7 @@
     "format": "prettier --check .",
     "format:write": "prettier --write .",
     "lint": "pnpm -r --if-present lint",
+    "publish:package": "node scripts/publish-package.mjs",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck"
   },

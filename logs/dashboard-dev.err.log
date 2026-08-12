@@ -1,8 +1,0 @@
-⨯ Another next dev server is already running.
-
-- Local:        http://localhost:3000
-- PID:          13176
-- Dir:          C:\Users\asus\OneDrive\Desktop\AgentGuard\apps\dashboard
-- Log:          .next\dev\logs\next-development.log
-
-Run taskkill /PID 13176 /F to stop it.

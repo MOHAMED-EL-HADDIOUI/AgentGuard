@@ -1,4 +1,17 @@
-# AgentGuard
+<p align="center">
+  <img src="assets/logo.svg" alt="AgentGuard logo" width="128" />
+</p>
+
+<h1 align="center">AgentGuard</h1>
+
+<p align="center">
+  <a href="https://github.com/MOHAMED-EL-HADDIOUI/AgentGuard">
+    <img src="https://img.shields.io/badge/GitHub-MOHAMED--EL--HADDIOUI%2FAgentGuard-181717?logo=github&logoColor=white" alt="GitHub repository" />
+  </a>
+  <a href="https://www.linkedin.com/in/mohamed-el-haddioui-ba8ba8170/">
+    <img src="https://img.shields.io/badge/LinkedIn-Mohamed%20El%20Haddioui-0A66C2?logo=linkedin&logoColor=white" alt="LinkedIn profile" />
+  </a>
+</p>
 
 AgentGuard scans developer environments for the silent local issues that break AI
 coding agents and CI pipelines.
@@ -53,11 +66,15 @@ The dashboard runs locally without external credentials. When configured, it can
 use:
 
 - `DATABASE_URL` plus a generated `@prisma/client` for PostgreSQL persistence.
-- `AGENTGUARD_REQUIRE_API_KEY=true` to require Bearer tokens on scan/repo writes.
+- `AGENTGUARD_REQUIRE_API_KEY` (bearer token enforcement on API writes, **on by
+  default**; set `"false"` for keyless local development).
 - `STRIPE_SECRET_KEY`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM`, and
   `STRIPE_WEBHOOK_SECRET` for checkout and subscription webhooks.
 - `SLACK_WEBHOOK_URL`, `DISCORD_WEBHOOK_URL`, or `RESEND_API_KEY` for test
   notifications.
+
+See `docs/hosting.md` for deployment, migrations, the weekly digest endpoint,
+and publishing the npm packages.
 
 OAuth/Supabase Auth and the stretch Tauri desktop shell still need production
 provider setup before launch.

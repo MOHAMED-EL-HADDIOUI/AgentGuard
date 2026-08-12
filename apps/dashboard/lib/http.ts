@@ -1,16 +1,38 @@
 import { NextResponse } from "next/server";
 
-import { apiKeyRequired, authenticateApiKey, type ApiKeyAuth } from "./store";
+import { sessionFromRequest } from "./auth";
+import {
+  apiKeyRequired,
+  authenticateApiKey,
+  defaultOrgId,
+  type ApiKeyAuth
+} from "./store";
+
+export type RequestAuth =
+  | ApiKeyAuth
+  | {
+      orgId: string;
+      userId: string;
+      role: "admin" | "member" | "viewer";
+    };
 
 export async function authenticateRequest(
   request: Request
-): Promise<ApiKeyAuth | NextResponse | undefined> {
+): Promise<RequestAuth | NextResponse | undefined> {
+  const session = await sessionFromRequest(request);
+
+  if (session) {
+    return { orgId: session.orgId, userId: session.userId, role: session.role };
+  }
+
   const token = bearerToken(request);
 
   if (!token) {
-    return apiKeyRequired()
-      ? NextResponse.json({ error: "Missing API key" }, { status: 401 })
-      : undefined;
+    if (apiKeyRequired()) {
+      return NextResponse.json({ error: "Missing API key" }, { status: 401 });
+    }
+
+    return { orgId: defaultOrgId(), apiKeyId: "anonymous" };
   }
 
   const auth = await authenticateApiKey(token);
@@ -23,8 +45,8 @@ export async function authenticateRequest(
 }
 
 export function requireAuth(
-  auth: ApiKeyAuth | NextResponse | undefined
-): ApiKeyAuth | NextResponse {
+  auth: RequestAuth | NextResponse | undefined
+): RequestAuth | NextResponse {
   if (auth === undefined) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   }
@@ -33,7 +55,7 @@ export function requireAuth(
 }
 
 export function requireOrgAccess(
-  auth: ApiKeyAuth,
+  auth: RequestAuth,
   resourceOrgId: string
 ): NextResponse | undefined {
   if (auth.orgId !== resourceOrgId) {

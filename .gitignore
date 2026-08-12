@@ -10,6 +10,9 @@ coverage/
 out/
 .turbo/
 *.tsbuildinfo
+test-results/
+playwright-report/
+*.tgz
 
 pnpm-debug.log*
 npm-debug.log*

@@ -13,9 +13,12 @@ import type {
   AuditInput,
   AuditLogRecord,
   DashboardData,
+  FindOrCreateUserInput,
   IssueRecord,
   IssueStatus,
+  OrgMemberRecord,
   OrgRecord,
+  OrgRole,
   Plan,
   RegisterRepoInput,
   RepoRecord,
@@ -23,7 +26,8 @@ import type {
   ScanUpload,
   StoredApiKeyRecord,
   StoreAdapter,
-  StoreState
+  StoreState,
+  UserRecord
 } from "./store-types";
 
 import {
@@ -37,9 +41,11 @@ import {
   toApiKeyRecord,
   toAuditLogRecord,
   toIssueRecordFromDb,
+  toOrgMemberRecord,
   toOrgRecord,
   toRepoRecord,
-  toScanRecord
+  toScanRecord,
+  toUserRecord
 } from "./store-helpers";
 
 const DEFAULT_ORG: OrgRecord = {
@@ -146,6 +152,28 @@ export async function deleteApiKey(orgId: string, keyId: string): Promise<boolea
 
 export async function getOrgIssues(orgId: string): Promise<IssueRecord[]> {
   return (await adapter()).getOrgIssues(orgId);
+}
+
+export async function findOrCreateUser(
+  input: FindOrCreateUserInput
+): Promise<UserRecord> {
+  return (await adapter()).findOrCreateUser(input);
+}
+
+export async function createOrg(name: string): Promise<OrgRecord> {
+  return (await adapter()).createOrg(name);
+}
+
+export async function ensureMembership(input: {
+  userId: string;
+  orgId: string;
+  role: OrgRole;
+}): Promise<OrgMemberRecord> {
+  return (await adapter()).ensureMembership(input);
+}
+
+export async function getMemberships(userId: string): Promise<OrgMemberRecord[]> {
+  return (await adapter()).getMemberships(userId);
 }
 
 function adapter(): Promise<StoreAdapter> {
@@ -448,6 +476,69 @@ class MemoryStoreAdapter implements StoreAdapter {
     );
   }
 
+  findOrCreateUser(input: FindOrCreateUserInput): Promise<UserRecord> {
+    const existing = this.current.users.find(
+      (user) => user.provider === input.provider && user.providerId === input.providerId
+    );
+
+    if (existing) {
+      return Promise.resolve(existing);
+    }
+
+    const user: UserRecord = {
+      id: createId("user"),
+      provider: input.provider,
+      providerId: input.providerId,
+      email: input.email,
+      createdAt: new Date().toISOString()
+    };
+
+    if (input.name) {
+      user.name = input.name;
+    }
+
+    if (input.avatarUrl) {
+      user.avatarUrl = input.avatarUrl;
+    }
+
+    this.current.users.push(user);
+    return Promise.resolve(user);
+  }
+
+  createOrg(name: string): Promise<OrgRecord> {
+    const org: OrgRecord = { id: createId("org"), name, plan: "free" };
+    this.current.orgs.push(org);
+    return Promise.resolve(org);
+  }
+
+  ensureMembership(input: {
+    userId: string;
+    orgId: string;
+    role: OrgRole;
+  }): Promise<OrgMemberRecord> {
+    const existing = this.current.members.find(
+      (member) => member.userId === input.userId && member.orgId === input.orgId
+    );
+
+    if (existing) {
+      return Promise.resolve(existing);
+    }
+
+    const member: OrgMemberRecord = {
+      userId: input.userId,
+      orgId: input.orgId,
+      role: input.role
+    };
+    this.current.members.push(member);
+    return Promise.resolve(member);
+  }
+
+  getMemberships(userId: string): Promise<OrgMemberRecord[]> {
+    return Promise.resolve(
+      this.current.members.filter((member) => member.userId === userId)
+    );
+  }
+
   private org(orgId: string): OrgRecord | undefined {
     return this.current.orgs.find((org) => org.id === orgId);
   }
@@ -490,7 +581,16 @@ class PrismaStoreAdapter implements StoreAdapter {
     ).map(toAuditLogRecord);
 
     return dashboardData(
-      { orgs: [org], repos, scans, issues, apiKeys: [], auditLog },
+      {
+        orgs: [org],
+        repos,
+        scans,
+        issues,
+        apiKeys: [],
+        auditLog,
+        users: [],
+        members: []
+      },
       org,
       apiKeys
     );
@@ -830,6 +930,65 @@ class PrismaStoreAdapter implements StoreAdapter {
     const repo = await this.client.repo.findUnique({ where: { id: repoId } });
     return repo ? stringField(repo, "orgId") : undefined;
   }
+
+  async findOrCreateUser(input: FindOrCreateUserInput): Promise<UserRecord> {
+    const data: Record<string, unknown> = {
+      email: input.email,
+      provider: input.provider,
+      providerId: input.providerId
+    };
+
+    if (input.name) {
+      data["name"] = input.name;
+    }
+
+    if (input.avatarUrl) {
+      data["avatarUrl"] = input.avatarUrl;
+    }
+
+    try {
+      return toUserRecord(await this.client.user.create({ data }));
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === "P2002") {
+        const existing = await this.client.user.findFirst({
+          where: { provider: input.provider, providerId: input.providerId }
+        });
+        if (existing) return toUserRecord(existing);
+      }
+      throw error;
+    }
+  }
+
+  async createOrg(name: string): Promise<OrgRecord> {
+    return toOrgRecord(await this.client.org.create({ data: { name } }));
+  }
+
+  async ensureMembership(input: {
+    userId: string;
+    orgId: string;
+    role: OrgRole;
+  }): Promise<OrgMemberRecord> {
+    const existing = await this.client.orgMember.findFirst({
+      where: { userId: input.userId, orgId: input.orgId }
+    });
+
+    if (existing) {
+      return toOrgMemberRecord(existing);
+    }
+
+    return toOrgMemberRecord(
+      await this.client.orgMember.create({
+        data: { userId: input.userId, orgId: input.orgId, role: input.role }
+      })
+    );
+  }
+
+  async getMemberships(userId: string): Promise<OrgMemberRecord[]> {
+    return (
+      await this.client.orgMember.findMany({ where: { userId } })
+    ).map(toOrgMemberRecord);
+  }
 }
 
 function dashboardData(
@@ -989,7 +1148,9 @@ function seedState(): StoreState {
     scans: [scan],
     issues: [],
     apiKeys: [],
-    auditLog: []
+    auditLog: [],
+    users: [],
+    members: []
   };
 }
 
@@ -1028,6 +1189,8 @@ interface PrismaClientLike {
   issue: PrismaModel;
   apiKey: PrismaModel;
   auditLog: PrismaModel;
+  user: PrismaModel;
+  orgMember: PrismaModel;
   $queryRaw(query: unknown): Promise<unknown>;
   $disconnect(): Promise<void>;
 }

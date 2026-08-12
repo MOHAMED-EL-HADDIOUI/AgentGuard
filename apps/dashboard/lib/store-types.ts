@@ -4,6 +4,32 @@ export type RepoProvider = "github" | "gitlab" | "manual";
 export type ScanSource = "cli" | "ci" | "daemon" | "ide";
 export type IssueStatus = "open" | "fixed" | "ignored";
 export type Plan = "free" | "pro" | "team" | "enterprise";
+export type AuthProvider = "github" | "gitlab";
+export type OrgRole = "admin" | "member" | "viewer";
+
+export interface UserRecord {
+  id: string;
+  provider: AuthProvider;
+  providerId: string;
+  email: string;
+  name?: string;
+  avatarUrl?: string;
+  createdAt: string;
+}
+
+export interface OrgMemberRecord {
+  orgId: string;
+  userId: string;
+  role: OrgRole;
+}
+
+export interface FindOrCreateUserInput {
+  provider: AuthProvider;
+  providerId: string;
+  email: string;
+  name?: string;
+  avatarUrl?: string;
+}
 
 export interface OrgRecord {
   id: string;
@@ -97,6 +123,8 @@ export interface StoreState {
   issues: IssueRecord[];
   apiKeys: StoredApiKeyRecord[];
   auditLog: AuditLogRecord[];
+  users: UserRecord[];
+  members: OrgMemberRecord[];
 }
 
 export interface AuditInput {
@@ -149,6 +177,14 @@ export interface StoreAdapter {
   listRepos(orgId: string): Promise<RepoRecord[]>;
   deleteApiKey(orgId: string, keyId: string): Promise<boolean>;
   getOrgIssues(orgId: string): Promise<IssueRecord[]>;
+  findOrCreateUser(input: FindOrCreateUserInput): Promise<UserRecord>;
+  createOrg(name: string): Promise<OrgRecord>;
+  ensureMembership(input: {
+    userId: string;
+    orgId: string;
+    role: OrgRole;
+  }): Promise<OrgMemberRecord>;
+  getMemberships(userId: string): Promise<OrgMemberRecord[]>;
 }
 
 export interface ApiKeyAuth {

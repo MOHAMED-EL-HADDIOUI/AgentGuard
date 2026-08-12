@@ -80,9 +80,9 @@ Interactive `doctor` walks the user through all failures and offers confirmation
 | Variable                                                       | Purpose                                       |
 | -------------------------------------------------------------- | --------------------------------------------- |
 | `DATABASE_URL`                                                 | PostgreSQL connection string.                 |
-| `AGENTGUARD_REQUIRE_API_KEY`                                   | Enforce Bearer token auth on API writes.      |
+| `AGENTGUARD_REQUIRE_API_KEY`                                   | Enforce Bearer token auth on API writes (on by default; `"false"` allows keyless writes for `org_demo`). |
 | `AGENTGUARD_CORS_ORIGINS`                                      | Comma‑separated list of allowed origins.      |
-| `AGENTGUARD_LOG_LEVEL`                                         | Log level (`error`, `warn`, `info`, `debug`). |
+| `LOG_LEVEL`                                                    | Log level (`error`, `warn`, `info`, `debug`). |
 | `STRIPE_SECRET_KEY` / `STRIPE_PRICE_PRO` / `STRIPE_PRICE_TEAM` | Stripe billing configuration.                 |
 | `SLACK_WEBHOOK_URL` / `DISCORD_WEBHOOK_URL` / `RESEND_API_KEY` | Notification hooks.                           |
 
